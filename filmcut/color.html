@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Film Cut · 试色室</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--gold:#f1c38b;--ink:#edeae4;--muted:#a6acac;--rule:#343a3b}
+body{margin:0;background:#111515;color:var(--ink);font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+main{width:min(1370px,93%);margin:auto;padding:26px 0 40px}
+header,.flex,nav,.controls,.tags,.switch{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header,.flex{justify-content:space-between}
+header{border-bottom:1px solid var(--rule);padding-bottom:18px;margin-bottom:24px}
+h1,h2,p,figure{margin:0}h1{font:italic 32px/1.3 Georgia,serif}h1 span{font:15px sans-serif;color:var(--gold);margin-left:18px}
+h2{font-size:17px;font-weight:500;letter-spacing:.05em}
+small,footer,.muted{font-size:13px;color:var(--muted)}
+small,button,output{font-variant-numeric:tabular-nums}
+section,aside{min-width:0}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,28%);gap:28px}
+button{font:inherit;font-size:14px;background:#1e2424;color:var(--ink);border:1px solid #3d4343;border-radius:6px;padding:8px 15px;cursor:pointer}
+button:hover{border-color:var(--gold)}
+button[aria-pressed=true]{background:var(--gold);color:#181714;border-color:transparent}
+.switch{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+.switch button{padding:10px 3px}
+figure{background:#070909;overflow:hidden;margin:15px auto 0;max-width:100%;border-radius:4px}
+video{display:block;width:300%;max-width:none;pointer-events:none}
+.controls{padding:12px 0 15px;flex-wrap:nowrap;border-bottom:1px solid var(--rule)}
+.controls input{flex:1;min-width:20px;accent-color:var(--gold)}
+output{font:13px monospace;color:var(--gold)}
+nav{gap:8px;margin:12px 0}
+#shots button{padding:6px 12px}
+.info{margin:16px 0 8px}
+aside{border-left:1px solid var(--rule);padding-left:24px}
+img{width:100%;max-height:28vh;object-fit:contain;background:#080909;display:block;border-radius:4px;margin:14px 0}
+.tags{gap:7px;margin:12px 0}
+.tags span{color:#f1d4ae;background:#2a2823;padding:2px 10px;border-radius:5px;font-size:13px}
+#zones{display:grid;gap:6px;margin:10px 0 14px}
+.zone{display:grid;grid-template-columns:32px 1fr auto;align-items:center;gap:12px;font-size:14px}
+i{height:28px;border-radius:4px}
+#warning{color:#e4bb8b;font-size:13px;margin-top:15px}
+footer{margin-top:22px;border-top:1px solid var(--rule);padding-top:15px;overflow-wrap:anywhere}
+.only .grid{display:block}.only aside{border:0;margin:auto;max-width:680px;padding:0}.only img{max-height:46vh}
+@media(max-width:840px){main{width:92%;padding-top:16px}.grid{display:block}aside{border:0;border-top:1px solid var(--rule);margin-top:18px;padding:18px 0 0}header{margin-bottom:16px}.switch button{font-size:13px}.controls{gap:8px}button{padding:6px 9px}h1{font-size:27px}}
+</style>
+<main>
+<header><h1>Film Cut<span>试色室</span></h1><small id="trial"></small></header>
+<div class="grid">
+<section>
+<div class="switch" aria-label="同帧对比">
+<button>1　当前版</button><button>2　统一机位</button><button>3　参考风格</button>
+</div>
+<figure><video muted playsinline preload="auto" aria-label="无声调色对照"></video></figure>
+<div class="controls">
+<button id="play">播放</button><input type="range" min="0" max="1" step="0.001" value="0" aria-label="定位画面"><output></output>
+</div>
+<div class="flex info"><h2>选中镜头</h2><small id="source"></small></div>
+<nav id="shots" aria-label="镜头"></nav>
+<p id="hint" aria-live="polite"></p>
+<p class="muted" id="reading"></p>
+<p class="muted">按 1、2、3 原位切换。每镜最多 3 秒，自动接播所选片段。试色不带声音、字幕和转场。</p>
+</section>
+<aside>
+<div class="flex"><h2>参考画面</h2><small id="samples"></small></div>
+<img src="reference.jpg" alt="参考画面缩略图">
+<div class="tags"></div>
+<small>明暗分布与色偏估计</small>
+<div id="zones"></div>
+<p class="muted">右侧数字为亮度的 10%、50%、90% 分位值（0–100）。色块示意各段偏色，可能受物体本色和光源影响。</p>
+<p id="warning"></p>
+</aside>
+</div>
+<footer class="flex"><span id="end"></span><span id="id"></span></footer>
+</main>
+<script>
+const data=__COLOR__;
+const $=s=>document.querySelector(s);
+const {clips,profile,summary,warnings}=data;
+$('#id').textContent=data.trial;
+$('#samples').textContent=data.count+' 帧有效采样';
+$('#warning').textContent=warnings.join(' ');
+for(const text of summary.slice(0,2)){
+ const tag=document.createElement('span');tag.textContent=text;$('.tags').append(tag);
+}
+profile.tone.forEach((y,i)=>{
+ const r=profile.red[i],b=profile.blue[i],g=-(.2126*r+.0722*b)/.7152;
+ const row=document.createElement('div');row.className='zone';
+ const swatch=document.createElement('i');
+ swatch.style.backgroundColor='rgb('+[r,g,b].map(c=>Math.round((c+y)*255)).join(',')+')';
+ const label=document.createElement('span');label.textContent=summary[2+i];
+ const value=document.createElement('output');value.textContent=(y*100).toFixed(1);
+ row.append(swatch,label,value);$('#zones').append(row);
+});
+if(!clips.length){
+ $('section').hidden=true;$('main').classList.add('only');
+ $('#trial').textContent='参考分析';
+ $('#end').textContent='选同一场戏的镜头，并指定一个可信的基准机位，再做匹配。';
+}else{
+ $('#trial').textContent='风格强度 '+Math.round(data.strength*100)+'%　·　仅预览';
+ $('#end').textContent='告诉 Codex 要保留哪一版。切换预览不会修改工程。';
+ const video=$('video'),seek=$('input'),buttons=[...document.querySelectorAll('.switch button')];
+ let index=0;
+ function variant(i){
+   buttons.forEach((b,k)=>b.setAttribute('aria-pressed',k===i));
+   video.style.transform='translateX('+(-100*i/3)+'%)';
+   $('#hint').textContent=['当前剪法，已有的配色会保留在这一栏。','以机位 1 为基准，先看明暗和偏色是否连贯。','在统一机位后使用共同风格，检查肤色和亮暗细节。'][i];
+ }
+ buttons.forEach((b,i)=>b.onclick=()=>variant(i));
+ const items=clips.map((c,i)=>{
+   const el=document.createElement('button');el.textContent='镜头 '+c.number+' · 机位 '+c.camera;
+   el.onclick=()=>load(i,!video.paused);$('#shots').append(el);return el;
+ });
+ function load(i,resume){
+   index=i;const clip=clips[i];items.forEach((b,k)=>b.setAttribute('aria-pressed',k===i));
+   $('#source').textContent='素材入点 '+clip.source_in.toFixed(2)+' 秒';
+   const info=data.cameras[clip.camera-1],base=data.cameras[0];
+   const delta=Math.round(100*(info.tone[1]-base.tone[1]));
+   $('#reading').textContent=clip.camera===1?'机位 1 是基准，匹配阶段保持原有明暗和颜色。':
+     '匹配前，中间调亮度'+(delta===0?'与基准接近':'比基准'+(delta>0?'高 ':'低 ')+Math.abs(delta)+' 个百分点')+'。机位匹配强度 '+Math.round(100*data.match)+'%。';
+   $('figure').style.width='min(100%, '+clip.ratio*57+'vh)';
+   $('figure').style.aspectRatio=clip.ratio;
+   video.src=clip.file;
+   if(resume)video.play().catch(()=>{});
+ }
+ video.onended=()=>load((index+1)%clips.length,true);
+ video.onplay=()=>$('#play').textContent='暂停';
+ video.onpause=()=>$('#play').textContent='播放';
+ video.ontimeupdate=video.onloadedmetadata=()=>{
+    if(!Number.isFinite(video.duration))return;
+    seek.max=video.duration;seek.value=video.currentTime;
+    $('output').textContent=video.currentTime.toFixed(2)+' / '+video.duration.toFixed(2)+'s';
+ };
+ video.onerror=()=>$('#warning').textContent='视频加载失败。请保留整个预览目录，用支持 H.264 的浏览器打开。';
+ $('#play').onclick=()=>video.paused?video.play():video.pause();
+ seek.oninput=()=>{video.pause();video.currentTime=Number(seek.value)};
+ document.addEventListener('keydown',e=>{if(['1','2','3'].includes(e.key))variant(Number(e.key)-1)});
+ variant(2);load(0,false);
+}
+</script></html>

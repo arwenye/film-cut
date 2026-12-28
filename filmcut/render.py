@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from . import captions, config
+from . import captions, config, grading
 from .core import (
     STAGES,
     check,
@@ -22,7 +22,53 @@ from .core import (
 from .edit import plan
 
 
-def segment(p, dst, shot, data, fps, width, height, final, framing):
+def picture_filters(folder, shot, source, fps, width, height, framing, rec709=False):
+    """Shared by short colour comparisons and every resolution of the approved film."""
+    n = round(fps * shot["dur"])
+    crop = shot.get("framing", framing) == "crop"
+    mode = "increase" if crop else "decrease"
+    geometry = (
+        f"crop={width}:{height}"
+        if crop
+        else f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black"
+    )
+    scale = f"scale={width}:{height}:force_original_aspect_ratio={mode}:force_divisible_by=2"
+    vf = [f"fps={fps}"]
+    eq = grading.equalizer(shot)
+    if "color" in shot and any(
+        shot["color"][k] != grading.NEUTRAL for k in ("match", "look")
+    ):
+        # Convert before padding so the look can never tint generated black bars.
+        lut = grading.cube(folder, shot["color"])
+        vf += eq + [
+            scale + grading.scale_options(source),
+            "format=gbrp16le",
+            f"lut3d=file={lut}:interp=tetrahedral",
+            "scale=iw:ih:out_color_matrix=bt709:out_range=tv",
+            "format=yuv420p",
+            geometry,
+            "setsar=1",
+        ]
+    else:
+        if rec709:
+            # Concatenated shots share one output matrix, even if only one has a look.
+            scale += grading.scale_options(source, rgb=False)
+        vf += [scale, geometry, "setsar=1", "format=yuv420p", *eq]
+    if rec709:
+        vf.append(
+            "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+        )
+    fade = shot.get("fade_black", 0)
+    if fade:
+        vf.extend([f"fade=t=in:d={fade}", f"fade=t=out:st={n / fps - fade}:d={fade}"])
+    return vf + [
+        "tpad=stop_mode=clone:stop=2",
+        f"trim=end_frame={n}",
+        "setpts=PTS-STARTPTS",
+    ]
+
+
+def segment(p, dst, shot, data, fps, width, height, final, framing, rec709=False):
     source = data[shot["id"]]
     n = round(fps * shot["dur"])
     d = n / fps
@@ -35,24 +81,7 @@ def segment(p, dst, shot, data, fps, width, height, final, framing):
     else:
         args += ["-f", "lavfi", "-t", d, "-i", "anullsrc=r=48000:cl=stereo"]
         amap = "1:a:0"
-    crop = shot.get("framing", framing) == "crop"
-    scale_mode = "increase" if crop else "decrease"
-    vf = [
-        f"fps={fps}",
-        f"scale={width}:{height}:force_original_aspect_ratio={scale_mode}:force_divisible_by=2",
-        f"crop={width}:{height}"
-        if crop
-        else f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black",
-        "setsar=1",
-        "format=yuv420p",
-    ]
-    if shot.get("grade"):
-        vf.append("eq=" + ":".join(f"{k}={v}" for k, v in shot["grade"].items()))
-    fade = shot.get("fade_black", 0)
-    if fade:
-        vf.extend([f"fade=t=in:d={fade}", f"fade=t=out:st={d - fade}:d={fade}"])
-    # Allow rounding at the final frame, never mask a truncated source with a long freeze.
-    vf += ["tpad=stop_mode=clone:stop=2", f"trim=end_frame={n}", "setpts=PTS-STARTPTS"]
+    vf = picture_filters(dst.parent, shot, source, fps, width, height, framing, rec709)
     af = f"aresample=48000,asetpts=PTS-STARTPTS,volume={shot.get('db', 0)}dB,apad,atrim=end_sample={round(48000 * d)}"
     ff(
         p,
@@ -67,6 +96,7 @@ def segment(p, dst, shot, data, fps, width, height, final, framing):
         af,
         "-c:v",
         "libx264",
+        *(grading.SIGNAL_709 if rec709 else []),
         "-crf",
         15 if final else 20,
         "-preset",
@@ -81,7 +111,8 @@ def segment(p, dst, shot, data, fps, width, height, final, framing):
         120000,
         "-map_metadata",
         "-1",
-        dst,
+        dst.name,
+        cwd=dst.parent,
     )
     stream = probe(p, dst)["streams"][0]
     check(
@@ -256,6 +287,7 @@ def render(p, stage):
     fps = tl["fps"]
     w, h = config.size(cfg, final)
     listing = []
+    rec709 = any("color" in shot for shot in tl["shots"])
     for i, shot in enumerate(tl["shots"]):
         name = f"{i:05}.mov"
         with (p / "logs/render.jsonl").open("a", encoding="utf8") as log:
@@ -270,7 +302,7 @@ def render(p, stage):
                 )
                 + "\n"
             )
-        segment(p, folder / name, shot, data, fps, w, h, final, cfg["framing"])
+        segment(p, folder / name, shot, data, fps, w, h, final, cfg["framing"], rec709)
         listing.append(f"file '{name}'\nduration {round(fps * shot['dur']) / fps:.9f}")
     write(folder / "list.txt", "\n".join(listing) + "\n")
     ff(
