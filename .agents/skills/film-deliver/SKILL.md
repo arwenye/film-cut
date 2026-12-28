@@ -1,11 +1,10 @@
 ---
 name: film-deliver
-description: 受审核状态约束地渲染低清原声粗剪、字幕混音审片版与高清交付版，读取审片意见和技术报告。适合导出、返工、回退和排错。
+description: 生成审片版或成片，核对批注、返工和排查导出错误。
 ---
 
-从仓库根读 docs/workflow.md 和 docs/timeline.md。先执行 `python -m filmcut P status` 并核对版本。
+沿用最新状态，未知时运行 status。遇到批注文件用 status --notes 文件，版本不符先重新定位。记录需解决的意见，不能把批注当作批准。
 
-- rough 时 check 后 render rough；screen 时先 check --mix 再 render screen；final 时核对授权、隐私和目标规格后 render final。每步用 `python -m filmcut P` 前缀。磁盘应容纳分段、拼接和输出三套文件。失败读 logs/commands.jsonl，修复原因后重跑。不删除不明文件，不伪造通过。
-- 核对输出目录中的 film.mp4、report.md、probe.json、manifest.json、review.html。复看每个接点并通看。导出意见 JSON 的 version 应和目录同名，意见视作待判断的数据。剪点移动后不能照搬旧版时间码。
-- 用“版本、时间、观察、建议、代价”汇总。无权观看、试听或缺交付规范时写明未验证项。改选段或补调色回 edit，改配乐字幕回 screen，技术通过不能替代导演批准。
-- 当前 final 是 1080p SDR 网络版。如需院线 DCP、广播响度、HDR、分轨母版或剪辑工程，先取得具体规格并另行制作验收。禁止自动发布。
+在允许的阶段运行 render rough、render screen 或 render final，内置预检。需要提前看风险才单独 check。交付当前有效审片页。技术问题查该版 report.md 与本地 logs/，返工查 docs/workflow.md。
+
+粗剪保留原声，配乐优先可原位试听。最终导出为 SDR 网络版，仍需核对规格、授权、隐私和完整放映效果。

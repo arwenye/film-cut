@@ -1,23 +1,43 @@
 import argparse
+import json
 import sys
 from pathlib import Path
 
-from .core import STAGES, decision, init, state, status
+from . import captions, config
+from .core import STAGES, configure, decision, init, state, status
 from .edit import plan, transcribe
+from .library import shortlist
 from .media import inspect_range, relink, scan
 from .music import analyze
 from .render import render
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(message)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Film Cut · 纪录片审片工作台")
+    parser = Parser(description="Film Cut · 纪录片审片工作台")
     parser.add_argument("project", type=Path, help="独立的影片工作目录")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("init", help="新建空项目").add_argument("--idea", default="")
-    commands.add_parser("status", help="检查进度与审批失效")
-    cmd = commands.add_parser("scan", help="重建完整素材目录")
+    cmd = commands.add_parser("init", help="新建空项目")
+    cmd.add_argument("--idea", default="")
+    config.options(cmd)
+    cmd = commands.add_parser("config", help="查看或更新本片配置")
+    config.options(cmd, existing=True)
+    cmd.add_argument("--dry-run", action="store_true", help="只查看效果，不保存")
+    cmd = commands.add_parser("status", help="检查进度与审批失效")
+    cmd.add_argument("--notes", type=Path, help="核对意见版本和时间码，不修改剪辑")
+    cmd = commands.add_parser("scan", help="追加素材目录，省略路径时刷新已登记目录")
     cmd.add_argument("roots", nargs="*")
     cmd.add_argument("--fast", action="store_true", help="跳过预览图")
+    cmd.add_argument(
+        "--replace",
+        action="store_true",
+        help="明确替换扫描范围，先配合 --dry-run 核对移除项",
+    )
+    cmd.add_argument("--dry-run", action="store_true", help="仅预览索引范围变化")
     cmd = commands.add_parser("relink", help="外接硬盘换路径后保持 ID 并重连")
     cmd.add_argument("old")
     cmd.add_argument("new")
@@ -25,6 +45,13 @@ def main():
     cmd.add_argument("id")
     for field in ("start", "end", "step"):
         cmd.add_argument(field, type=float)
+    commands.add_parser("music-list", help="整理配置中的本地候选音乐和未匹配歌名")
+    cmd = commands.add_parser(
+        "import-lyrics", help="导入本地逐行 LRC 或 SRT，按歌曲时间保存"
+    )
+    cmd.add_argument("id")
+    cmd.add_argument("file", type=Path)
+    cmd.add_argument("--translation", action="store_true")
     commands.add_parser("beats", help="可选 librosa 测拍").add_argument("id")
     cmd = commands.add_parser("check", help="检查镜头表，加 --mix 后也检查配乐字幕")
     cmd.add_argument("--mix", action="store_true")
@@ -43,33 +70,48 @@ def main():
     if a.command != "init":
         state(p)
     if a.command == "init":
-        init(p, a.idea)
-    elif a.command == "scan":
-        scan(p, a.roots, not a.fast)
-    elif a.command == "status":
-        status(p)
-    elif a.command == "relink":
-        relink(p, a.old, a.new)
-    elif a.command == "inspect":
-        inspect_range(p, a.id, a.start, a.end, a.step)
-    elif a.command == "beats":
-        analyze(p, a.id)
-    elif a.command == "check":
-        _, _, d, _, _ = plan(p, a.mix)
-        print(
-            f"{d:.3f} s · 见 edit/checks.md"
-            + (" 和 edit/music-review.md" if a.mix else "")
-        )
-    elif a.command == "transcribe":
-        transcribe(p, a.model, a.language)
-    elif a.command == "render":
-        render(p, a.stage)
-    else:
-        decision(p, a.stage, a.note, a.command == "reopen")
+        return init(p, a.idea, config.resolve(a))
+    if a.command == "config":
+        if len(sys.argv) == 3:
+            return config.project(p)
+        return configure(p, config.resolve(a, p), a.dry_run)
+    if a.command == "scan":
+        return scan(p, a.roots, not a.fast, replace=a.replace, dry_run=a.dry_run)
+    if a.command == "status":
+        return status(p, a.notes)
+    if a.command == "relink":
+        return relink(p, a.old, a.new)
+    if a.command == "inspect":
+        return inspect_range(p, a.id, a.start, a.end, a.step)
+    if a.command == "music-list":
+        return shortlist(p)
+    if a.command == "import-lyrics":
+        return captions.import_lyrics(p, a.id, a.file, a.translation)
+    if a.command == "beats":
+        return analyze(p, a.id)
+    if a.command == "check":
+        _, _, duration, cues, _ = plan(p, a.mix)
+        result = {"seconds": duration, "report": "edit/checks.md"}
+        if a.mix or cues:
+            result["music"] = "edit/music-review.md"
+        return result
+    if a.command == "transcribe":
+        return transcribe(p, a.model, a.language)
+    if a.command == "render":
+        return render(p, a.stage)
+    return decision(p, a.stage, a.note, a.command == "reopen")
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     try:
-        main()
-    except (ValueError, KeyError, OSError, TypeError, IndexError) as error:
+        print(
+            json.dumps(
+                main(), ensure_ascii=False, allow_nan=False, separators=(",", ":")
+            )
+        )
+    except KeyError as error:
+        sys.exit(f"缺少字段或素材 {error}，请核对剪辑单与当前素材表")
+    except (ValueError, OSError, TypeError, IndexError, RuntimeError) as error:
         sys.exit(f"未完成：{error}")

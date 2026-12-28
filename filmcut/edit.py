@@ -1,34 +1,14 @@
 import importlib.util
-import re
 import sys
 
+from . import captions, config
 from .core import check, num, read, run, stamp, state, write
+from .library import include_tracks
 from .media import catalog
 from .music import music_notes
 
-
-def subtitles(path, duration):
-    result = []
-
-    def seconds(value):
-        h, m, s, ms = map(int, re.split("[:,]", value))
-        check(m < 60 and s < 60, "字幕时间码无效")
-        return h * 3600 + m * 60 + s + ms / 1000
-
-    tc = r"(\d{2}:\d{2}:\d{2},\d{3})"
-    raw = path.read_text(encoding="utf-8-sig").strip()
-    for block in re.split(r"\n\s*\n", raw) if raw else []:
-        lines = block.splitlines()
-        check(len(lines) >= 3 and lines[0].isdigit(), "需要标准 SRT 编号、时间和正文")
-        match = re.fullmatch(tc + r"\s+-->\s+" + tc, lines[1].strip())
-        check(match, f"字幕时间码错误 {lines[1]}")
-        a, b = map(seconds, match.groups())
-        check(
-            0 <= a < b <= duration + 0.001 and (not result or a >= result[-1][1]),
-            f"字幕 {lines[0]} 重叠或越界",
-        )
-        result.append((a, b, "\n".join(lines[2:])))
-    return result
+# Retain the original public SRT reader for existing projects.
+subtitles = captions.subtitles
 
 
 def region(data, item, kind):
@@ -40,10 +20,16 @@ def region(data, item, kind):
     return r
 
 
-def plan(p, finish=False):
+def plan(p, finish=False, cfg=None):
+    cfg = config.project(p) if cfg is None else cfg
     data = catalog(p)
     tl = read(p / "edit/timeline.json")
-    fps = tl["fps"]
+    if "preset" in cfg and "fps" in tl:
+        check(
+            tl["fps"] == cfg["fps"],
+            "剪辑单 fps 与工程配置不一致，请核对整帧时长后删除 timeline.json 的 fps，使用工程帧率",
+        )
+    fps = tl.setdefault("fps", cfg["fps"])
     check(
         fps in (24, 25, 30, 50, 60) and type(fps) == int,
         "当前支持整数 24/25/30/50/60 fps",
@@ -61,6 +47,19 @@ def plan(p, finish=False):
         )
         check(shot["why"].strip(), "每个镜头需要入选理由")
         num(shot.get("db", 0), -96, 12)
+        if "sync" in shot:
+            points = shot["sync"]
+            check(
+                "audio_id" in shot
+                and "audio_in" not in shot
+                and isinstance(points, list)
+                and len(points) == 2,
+                "sync 需要 audio_id 和 [画面同步秒, 主声同步秒]，与 audio_in 二选一",
+            )
+            picture = num(points[0], 0, r["duration"])
+            sound = num(points[1], 0, data[shot["audio_id"]]["duration"])
+            # Resolve on the in-memory timeline only. No drift correction.
+            shot["audio_in"] = round(shot["in"] + sound - picture, 9)
         if "audio_id" in shot:
             audio = data[shot["audio_id"]]
             check(
@@ -68,6 +67,10 @@ def plan(p, finish=False):
                 and num(shot["audio_in"]) + shot["dur"] <= audio["duration"] + 0.001,
                 "外录或主机位声音不足",
             )
+        framing = shot.get("framing", cfg["framing"])
+        check(framing in ("pad", "crop"), "镜头 framing 仅支持 pad 或 crop")
+        if framing == "crop":
+            notes.append(f"镜头 {i + 1} 居中裁切，检查人物和画面边缘")
         grade = shot.get("grade", {})
         check(set(grade) <= {"brightness", "contrast", "saturation"}, "未知调色参数")
         num(grade.get("brightness", 0), -0.3, 0.3)
@@ -88,6 +91,15 @@ def plan(p, finish=False):
         frames += count
         cuts.append(frames / fps)
     total = frames / fps
+    if "target_seconds" in cfg:
+        target = cfg["target_seconds"]
+        lo, hi = cfg["shot_seconds"]
+        outside = sum(not lo <= shot["dur"] <= hi for shot in tl["shots"])
+        notes.insert(0, config.describe(cfg))
+        notes.insert(
+            1,
+            f"实际比目标{'长' if total >= target else '短'} {abs(total - target):.3f} 秒。镜头节奏参考 {lo:g}–{hi:g} 秒，{outside}/{len(tl['shots'])} 个镜头在区间外。仅提醒，不自动改动。",
+        )
     protect = []
     for a, b in tl.get("protect", []):
         check(0 <= num(a) < num(b) <= total, "保护区超出时间线")
@@ -108,15 +120,27 @@ def plan(p, finish=False):
         if c["role"] == "vo":
             protect.append((c["at"], c["at"] + c["dur"]))
     cues = []
-    if finish:
-        subs = subtitles(p / "edit/subtitles.srt", total)
-        for a, b, txt in subs:
-            if len(txt) / (b - a) > 8 or b - a < 0.7:
-                notes.append(f"字幕 {a:.3f} s 阅读时间偏短，复听断句")
-        for c in read(p / "edit/music.json")["cues"]:
+    music_first = cfg.get("music_priority") == "bgm_first"
+    if music_first or finish:
+        proposed = read(p / "edit/music.json")["cues"]
+        check(
+            not music_first or proposed,
+            "配乐优先需要先用 music-list 选定本地音乐，并在 edit/music.json 填写有使用依据的选段。也可改用故事优先。",
+        )
+        include_tracks(p, data, [c["id"] for c in proposed])
+        for c in proposed:
             layer(c)
-            num(c.get("duck_db", -12), -60, 0)
+            num(c.get("duck_db", cfg["duck_db"]), -60, 0)
         cues = music_notes(p, data, total, cuts[:-1], protect)
+        for cue in cues:
+            cue.setdefault("duck_db", cfg["duck_db"])
+        if music_first:
+            notes.append(
+                "配乐优先，审镜头表前请核对 edit/music-review.md 中的重拍与保护区"
+            )
+    if finish:
+        _, warnings = captions.tracks(p, cfg, cues, total)
+        notes.extend(warnings)
     write(
         p / "edit/checks.md",
         f"# 技术预检 · {frames} 帧 · {total:.3f} s\n\n"
@@ -153,4 +177,4 @@ def transcribe(p, model, language):
             "False",
         ],
     )
-    print(f"请校对 {out} 中的 SRT 和逐词 JSON，确认后写入 edit/subtitles.srt")
+    return {"transcript": out.relative_to(p).as_posix()}

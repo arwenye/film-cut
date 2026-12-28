@@ -1,15 +1,16 @@
 """Frame-quantized, local SDR renders. Work in unique folders, never overwrite a cut."""
 
 import json
-import shutil
 from pathlib import Path
 
+from . import captions, config
 from .core import (
     STAGES,
     check,
     digest,
     ff,
     files,
+    input_hashes,
     invalidate,
     probe,
     require,
@@ -18,10 +19,10 @@ from .core import (
     state,
     write,
 )
-from .edit import plan, subtitles
+from .edit import plan
 
 
-def segment(p, dst, shot, data, fps, width, height, final):
+def segment(p, dst, shot, data, fps, width, height, final, framing):
     source = data[shot["id"]]
     n = round(fps * shot["dur"])
     d = n / fps
@@ -34,10 +35,14 @@ def segment(p, dst, shot, data, fps, width, height, final):
     else:
         args += ["-f", "lavfi", "-t", d, "-i", "anullsrc=r=48000:cl=stereo"]
         amap = "1:a:0"
+    crop = shot.get("framing", framing) == "crop"
+    scale_mode = "increase" if crop else "decrease"
     vf = [
         f"fps={fps}",
-        f"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2",
-        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black",
+        f"scale={width}:{height}:force_original_aspect_ratio={scale_mode}:force_divisible_by=2",
+        f"crop={width}:{height}"
+        if crop
+        else f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black",
         "setsar=1",
         "format=yuv420p",
     ]
@@ -85,40 +90,6 @@ def segment(p, dst, shot, data, fps, width, height, final):
     )
 
 
-def ass(p, folder, total):
-    src = p / "edit/subtitles.srt"
-    subs = subtitles(src, total)
-    if not subs:
-        return False
-
-    def tc(t):
-        m, cs = divmod(round(100 * t), 6000)
-        return f"{m // 60}:{m % 60:02}:{cs // 100:02}.{cs % 100:02}"
-
-    header = """[Script Info]
-ScriptType: v4.00+
-PlayResX: 1920
-PlayResY: 1080
-WrapStyle: 0
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Film,Noto Sans CJK SC,52,&H00F6F5F2,&H00FFFFFF,&H50101010,&H80000000,0,0,0,0,100,100,1,0,1,2,1,2,130,130,80,1
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
-    events = []
-    for a, b, txt in subs:
-        safe = txt.translate(str.maketrans({"{": "｛", "}": "｝", "\\": "＼"})).replace(
-            "\n", r"\N"
-        )
-        events.append(
-            f"Dialogue: 0,{tc(a)},{tc(b)},Film,,0,0,0,," + r"{\fad(80,100)}" + safe
-        )
-    write(folder / "captions.ass", header + "\n".join(events) + "\n")
-    shutil.copyfile(src, folder / "captions.srt")
-    return True
-
-
 def duck(protect, amount):
     # Piecewise-linear gain, evaluated in the film clock. min() handles overlaps.
     factors = []
@@ -136,7 +107,7 @@ def duck(protect, amount):
     return f"volume='{expr}':eval=frame"
 
 
-def mix(p, folder, data, layers, cues, protect, d, caption, final):
+def mix(p, folder, data, layers, cues, protect, d, caption, final, output="film.mp4"):
     args = ["-i", "picture.mov"]
     graph = []
     for i, c in enumerate([*layers, *cues], 1):
@@ -159,7 +130,7 @@ def mix(p, folder, data, layers, cues, protect, d, caption, final):
                 if b + 0.35 >= c["at"] and a - 0.18 <= c["at"] + c["dur"]
             ]
             if local:
-                chain.append(duck(local, c.get("duck_db", -12)))
+                chain.append(duck(local, c["duck_db"]))
         graph.append(f"[{i}:a:0]" + ",".join(chain) + f"[s{i}]")
     count = len(layers) + len(cues)
     inputs = "[0:a:0]" + "".join(f"[s{i}]" for i in range(1, count + 1))
@@ -167,7 +138,8 @@ def mix(p, folder, data, layers, cues, protect, d, caption, final):
         inputs
         + f"amix=inputs={count + 1}:duration=first:normalize=0,alimiter=limit=0.85:level=0:latency=1,apad,atrim=duration={d}[mix]"
     )
-    write(folder / "mix.ffgraph", ";".join(graph))
+    script = "mix.ffgraph" if output == "film.mp4" else "audition.ffgraph"
+    write(folder / script, ";".join(graph))
     video = (
         [
             "-vf",
@@ -186,7 +158,7 @@ def mix(p, folder, data, layers, cues, protect, d, caption, final):
         p,
         *args,
         "-filter_complex_script",
-        "mix.ffgraph",
+        script,
         "-map",
         "0:v:0",
         "-map",
@@ -202,7 +174,7 @@ def mix(p, folder, data, layers, cues, protect, d, caption, final):
         "-1",
         "-movflags",
         "+faststart",
-        "film.mp4",
+        output,
         cwd=folder,
     )
 
@@ -266,22 +238,39 @@ def render(p, stage):
     require(p, s, stage)
     final = stage == "final"
     finish = stage != "rough"
-    tl, data, d, cues, protect = plan(p, finish)
-    snapshot = {
-        name: digest(p / name)
-        for st in STAGES
-        if finish or st != "screen"
-        for name in STAGES[st]
-    }
+    cfg = config.project(p)
+
+    def inputs():
+        result = {}
+        for st in STAGES:
+            if finish or st != "screen":
+                hashes = input_hashes(p, st, cfg)
+                check(hashes is not None, f"缺少 {st} 审核输入，请核对工程")
+                result.update(hashes)
+        return result
+
+    snapshot = inputs()
+    tl, data, d, cues, protect = plan(p, finish, cfg)
     folder = p / "renders" / (stamp() + "-" + stage)
     folder.mkdir()
     fps = tl["fps"]
-    w, h = (1920, 1080) if final else (960, 540)
+    w, h = config.size(cfg, final)
     listing = []
     for i, shot in enumerate(tl["shots"]):
         name = f"{i:05}.mov"
-        print(f"{i + 1}/{len(tl['shots'])} · {shot['id']}", flush=True)
-        segment(p, folder / name, shot, data, fps, w, h, final)
+        with (p / "logs/render.jsonl").open("a", encoding="utf8") as log:
+            log.write(
+                json.dumps(
+                    {
+                        "version": folder.name,
+                        "shot": i + 1,
+                        "total": len(tl["shots"]),
+                        "id": shot["id"],
+                    }
+                )
+                + "\n"
+            )
+        segment(p, folder / name, shot, data, fps, w, h, final, cfg["framing"])
         listing.append(f"file '{name}'\nduration {round(fps * shot['dur']) / fps:.9f}")
     write(folder / "list.txt", "\n".join(listing) + "\n")
     ff(
@@ -302,23 +291,46 @@ def render(p, stage):
         folder,
         data,
         tl.get("layers", []),
-        cues,
+        cues if finish else [],
         protect,
         d,
-        finish and ass(p, folder, d),
+        finish and captions.export(p, folder, d, cfg, cues),
         final,
     )
+    audition = not finish and bool(cues)
+    if audition:
+        mix(
+            p,
+            folder,
+            data,
+            tl.get("layers", []),
+            cues,
+            protect,
+            d,
+            False,
+            False,
+            "audition.mp4",
+        )
+        write(folder / "audition.json", {"cues": cues})
     qc(p, folder, d, fps, w, h)
     check(
-        s == state(p)
-        and all(digest(p / name) == val for name, val in snapshot.items()),
+        s == state(p) and cfg == config.project(p) and snapshot == inputs(),
         "渲染时工程发生变化，请重新渲染",
     )
     plan(p, finish)
     require(p, s, stage)
     if not final:
         invalidate(s, stage)
-    item = {"file": str((folder / "film.mp4").relative_to(p)), "inputs": snapshot}
+    if "preset" in cfg:
+        write(folder / "config.json", cfg)
+    item = {
+        "scope": 2,
+        "settings": cfg,
+        "file": str((folder / "film.mp4").relative_to(p)),
+        "inputs": snapshot,
+    }
+    if audition:
+        item["audition"] = str((folder / "audition.mp4").relative_to(p))
     s["renders"][stage] = item
     item["files"] = (
         files(p, s, stage) if not final else {"film.mp4": digest(folder / "film.mp4")}
@@ -329,12 +341,25 @@ def render(p, stage):
         shots.append({**shot, "start": frames / fps})
         frames += round(shot["dur"] * fps)
     payload = json.dumps(
-        {"shots": shots, "version": folder.name, "fps": fps}, ensure_ascii=False
+        {
+            "shots": shots,
+            "version": folder.name,
+            "fps": fps,
+            "summary": config.describe(cfg),
+            "audition": audition,
+        },
+        ensure_ascii=False,
     ).replace("<", "\\u003c")
     page = Path(__file__).with_name("review.html").read_text(encoding="utf8")
-    write(folder / "review.html", page.replace("__PAYLOAD__", payload))
+    write(
+        folder / "review.html",
+        page.replace("__RATIO__", f"{w}/{h}").replace("__PAYLOAD__", payload),
+    )
     write(folder / "manifest.json", item)
     write(p / "state.json", s)
     for path in folder.glob("*.mov"):
         path.unlink()
-    print(folder / "review.html")
+    return {
+        "stage": stage,
+        "review": (folder / "review.html").relative_to(p).as_posix(),
+    }

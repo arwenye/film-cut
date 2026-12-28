@@ -6,32 +6,54 @@
 *{box-sizing:border-box}body{margin:0;background:#131719;color:var(--ink);font:15px/1.6 system-ui,sans-serif}
 main{width:min(1360px,92%);margin:3vh auto}header,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 header{padding:8px 0 20px;border-bottom:1px solid var(--rule)}h1{font:italic 32px Georgia,serif;margin:0}
-h2{font-size:16px;letter-spacing:.08em;font-weight:500;margin:0}small,label{color:var(--hint);font-size:13px}
+h2{font-size:16px;letter-spacing:.08em;font-weight:500;margin:0}small,label{overflow-wrap:anywhere;color:var(--hint);font-size:13px}
 .layout{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(260px,1fr);gap:3%;margin-top:28px}
-video{width:100%;background:black;aspect-ratio:16/9;display:block}button,input{font:inherit;color:inherit;background:#1f2527;border:1px solid var(--rule);border-radius:5px;padding:9px 12px}
+video{width:min(100%,calc(65vh * __RATIO__));height:auto;margin:0 auto;background:black;aspect-ratio:__RATIO__;display:block}button,input{font:inherit;color:inherit;background:#1f2527;border:1px solid var(--rule);border-radius:5px;padding:9px 12px}
 button{cursor:pointer}button:hover{border-color:var(--accent)}input{flex:1 1 160px;min-width:0}
 time,b{font:14px monospace;color:var(--accent)}#rail{display:flex;gap:3px;margin:12px 0 18px}#rail button{min-width:0;padding:0;height:14px;border-radius:1px;background:#50585a}#rail button.on,#save{background:var(--accent);color:#171a1b}
 #list{max-height:60vh;overflow:auto;margin-top:12px}#list button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--rule);border-radius:0;padding:16px 10px;overflow-wrap:anywhere}
 #list button.on{background:#312c27;box-shadow:inset 3px 0 var(--accent)}#list button:hover{background:#252c2c}
 #notes{margin:18px 0 0;padding:0;list-style:none}li{padding:8px 0;overflow-wrap:anywhere;border-top:1px solid var(--rule)}
 li button{padding:2px 6px;margin-right:8px}#download:disabled{opacity:.45;cursor:default}
+#pending[data-unsaved],#stage{color:var(--accent)}
+summary{cursor:pointer;color:var(--hint);font-size:13px}
+details{margin-top:10px}
+.source{display:none}
+main:has(details[open]) .source{display:block}
 @media(max-width:780px){.layout{display:block}aside{margin-top:24px}#list{max-height:350px}h1{font-size:26px}}
 </style>
 <main>
-<header><h1>Film Cut <small>　/　审片室</small></h1><small id="version"></small></header>
+<header><h1>Film Cut <small>　/　审片室</small></h1><span id="stage"></span></header>
+<details><summary>版本与素材信息</summary><small id="version"></small>　<small id="summary"></small></details>
 <div class="layout"><section>
 <video src="film.mp4" controls playsinline preload="metadata"></video>
+<button id="toggle" hidden>试听配乐</button>
 <div id="rail" aria-label="镜头位置"></div>
 <form class="line"><time></time><input required maxlength="500" aria-label="修改意见" placeholder="例如：让这次回头多停半秒"><button id="save">记一条</button></form>
 <ul id="notes"></ul>
-<div class="line"><label>关闭前导出意见，交给 Codex。页面不会自动保存或审批。</label><button disabled id="download">导出意见 ↓</button></div>
+<div class="line"><small id="pending" role="status"></small><button disabled id="download">导出意见 ↓</button></div>
+<small>关闭前请确认意见已下载。导出不会批准本版。</small>
 </section><aside><div class="line"><h2>剪辑点</h2><small id="count"></small></div><div id="list"></div></aside></div>
 </main>
 <script>
-const {shots,version,fps}=__PAYLOAD__;
+const {shots,version,fps,summary,audition}=__PAYLOAD__;
 const $=s=>document.querySelector(s), video=$('video'), input=$('input'), notes=[];
 $('#version').textContent=version;
-$('#count').textContent=shots.length+' 镜头　·　'+fps+' fps';
+$('#summary').textContent=summary;
+$('#stage').textContent=version.endsWith('-rough')?'原声粗剪':version.endsWith('-screen')?'声画审片':'高清成片 · 待通看';
+$('#count').textContent=shots.length+' 个镜头';
+let withMusic=false;
+if(audition){
+ const toggle=$('#toggle');
+ toggle.hidden=false;
+ toggle.onclick=()=>{
+   const at=video.currentTime, resume=!video.paused;
+   withMusic=!withMusic;
+   toggle.textContent=withMusic?'切回原声':'试听配乐';
+   video.onloadedmetadata=()=>{video.currentTime=at;if(resume)video.play()};
+   video.src=withMusic?'audition.mp4':'film.mp4';
+ };
+}
 function clock(t){
  const ms=Math.round(t*1000);
  return [Math.floor(ms/60000),Math.floor(ms/1000)%60].map(v=>String(v).padStart(2,'0')).join(':')+'.'+String(ms%1000).padStart(3,'0');
@@ -46,7 +68,8 @@ const buttons=shots.map((s,i)=>{
  const row=button($('#list'),'',()=>jump(s.start));
  const heading=document.createElement('b');heading.textContent=title;
  const source=document.createElement('small');source.textContent=s.id+'　源 '+clock(s.in);
- row.append(heading,document.createElement('br'),s.why,document.createElement('br'),source);
+ source.className='source';
+ row.append(heading,document.createElement('br'),s.why,source);
  return [bar,row];
 });
 function update(){
@@ -57,15 +80,32 @@ function update(){
 }
 video.ontimeupdate=update;update();
 input.onfocus=()=>video.pause();
+let exported=0;
+function warn(event){event.preventDefault();event.returnValue=true}
+function pending(){
+ const count=notes.length-exported,draft=!!input.value.trim();
+ const label=$('#pending');
+ label.textContent=count?count+' 条意见未导出':exported?'已请求导出全部 '+exported+' 条意见':'暂停后记下想改的地方';
+ if(draft)label.textContent+=' · 输入中的意见请先点「记一条」';
+ label.toggleAttribute('data-unsaved',!!count||draft);
+ $('#download').disabled=!notes.length||draft;
+ if(count||draft)window.addEventListener('beforeunload',warn);
+ else window.removeEventListener('beforeunload',warn);
+}
+input.oninput=pending;pending();
 $('form').onsubmit=e=>{
  e.preventDefault();if(!input.value.trim())return;
  const at=Number(video.currentTime.toFixed(3)),text=input.value.trim();
- const li=document.createElement('li');button(li,clock(at),()=>jump(at));li.append(text);$('#notes').append(li);
- notes.push({at,text});input.value='';$('#download').disabled=false;
+ const li=document.createElement('li'),music=withMusic;
+ button(li,clock(at)+(audition?(music?' 配乐':' 原声'):''),()=>{
+   jump(at);if(audition&&music!==withMusic)$('#toggle').click()
+ });
+ li.append(text);$('#notes').append(li);
+ notes.push(audition?{at,text,withMusic}:{at,text});input.value='';pending();
 };
 $('#download').onclick=()=>{
  const a=document.createElement('a');a.download=version+'-notes.json';
  a.href=URL.createObjectURL(new Blob([JSON.stringify({version,notes},null,2)],{type:'application/json'}));
- a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+ a.click();exported=notes.length;pending();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 };
 </script></html>

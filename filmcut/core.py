@@ -9,6 +9,8 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from . import captions, config
+
 STAGES = {
     "brief": ("brief.md",),
     "select": ("edit/catalog.json", "edit/selects.md"),
@@ -82,14 +84,14 @@ def run(p, args, cwd=None):
         )
         log.write(
             json.dumps(
-                {"code": result.returncode, "stderr": result.stderr[-4000:]},
+                {"code": result.returncode, "stderr": result.stderr},
                 ensure_ascii=False,
             )
             + "\n"
         )
     check(
         not result.returncode,
-        f"{cmd[0]} 失败，见 logs/commands.jsonl\n{result.stderr[-950:]}",
+        f"{cmd[0]} 失败，见 logs/commands.jsonl\n{result.stderr.strip().splitlines()[-1][:200] if result.stderr.strip() else result.returncode}",
     )
     return result.stdout
 
@@ -118,13 +120,15 @@ def probe(p, path):
     )
 
 
-def init(p, idea):
+def init(p, idea, cfg=None):
+    cfg = config.template() if cfg is None else config.validate(cfg)
     check(not p.exists(), "项目目录已存在，请另取名称，或对旧项目运行 status")
     for folder in (
         "references",
         "raw",
         "music",
         "edit",
+        "edit/lyrics",
         "hyperframes",
         "renders",
         "logs",
@@ -133,6 +137,7 @@ def init(p, idea):
     ):
         (p / folder).mkdir(parents=True, exist_ok=True)
     write(p / ".gitignore", "*\n")
+    write(p / "config.json", cfg)
     write(
         p / "brief.md",
         f"""# {idea or "未命名影片"}
@@ -141,9 +146,8 @@ def init(p, idea):
 观众与观看场合：待定
 看完想留下的一个感受：待定
 不能公开的人、地点和声音：待核实
-形式：观察式纪录 Vlog，文艺、优雅。现场声优先，旁白按需。
-目标：约 20 分钟，先做一个能独立成立的 60–90 秒试剪。
-交付：暂定 16:9 SDR 网络放映，按主机位确定帧率。
+本片的风格、节奏、声音与交付参数见 [工程配置](config.json)。
+本片独有的叙事线索与需要破例的地方：待定
 """,
     )
     write(
@@ -169,17 +173,16 @@ def init(p, idea):
 |---|---|---|---|---|---|---|
 """,
     )
-    write(
-        p / "edit/timeline.json", {"fps": 25, "shots": [], "layers": [], "protect": []}
-    )
+    write(p / "edit/timeline.json", {"shots": [], "layers": [], "protect": []})
     write(p / "edit/music.json", {"cues": []})
     write(p / "edit/subtitles.srt", "")
+    write(p / "edit/narration.srt", "")
     write(
         p / "edit/mix.md",
         "# 审片记录\n\n现场声、曲目授权与范围、对白可懂度、歌词冲突、字幕人名、肤色、隐私、交付规格：待核对\n",
     )
-    write(p / "state.json", {"approvals": {}, "renders": {}})
-    print(p)
+    write(p / "state.json", {"approvals": {}, "renders": {}, "config_required": True})
+    return {"project": str(p), "stage": "brief"}
 
 
 def state(p):
@@ -187,24 +190,145 @@ def state(p):
     return read(p / "state.json")
 
 
-def files(p, s, stage):
+def differences(before, after, prefix=""):
+    result = {}
+    for key in sorted(before.keys() | after.keys()):
+        name = prefix + key
+        old, new = before.get(key), after.get(key)
+        if isinstance(old, dict) and isinstance(new, dict):
+            result.update(differences(old, new, name + "."))
+        elif key not in before or key not in after or old != new:
+            result[name] = new
+    return result
+
+
+def configure(p, cfg, dry_run=False):
+    s = state(p)
+    before = config.project(p)
+    result = {"changed": differences(before, cfg)}
+    if dry_run:
+        result["preview"] = True
+    if cfg != before:
+        config.validate(cfg)
+        for stage in config.GROUPS:
+            rec = s["approvals"].get(stage) or s["renders"].get(stage)
+            legacy = bool(rec and rec.get("scope") != 2)
+            if config.review_hash(before, stage, legacy=legacy) != config.review_hash(
+                cfg, stage, legacy=legacy
+            ):
+                result["review_from"] = stage
+                break
+        if not dry_run:
+            folder = p / "history" / stamp()
+            if (p / "config.json").exists():
+                write(folder / "config-before.json", before)
+            write(folder / "config-after.json", cfg)
+            write(p / "config.json", cfg)
+            if not s.get("config_required"):
+                s["config_required"] = True
+                write(p / "state.json", s)
+    return result
+
+
+LIBRARY = "edit/music-library.json"
+MUSIC = "edit/music.json"
+
+
+def used_library(p, cues):
+    library = read(p / LIBRARY) if (p / LIBRARY).is_file() else {}
+    keys = {c["id"] for c in cues}
+    return {k: library[k] for k in sorted(keys) if k in library}
+
+
+def stage_inputs(p, stage, cfg, *, legacy=False):
     paths = list(STAGES[stage])
+    if stage == "edit" and cfg.get("music_priority") == "bgm_first":
+        paths.append(MUSIC)
+    if stage == "screen":
+        if (p / "edit/narration.srt").exists():
+            paths.append("edit/narration.srt")
+        mode = cfg.get("lyrics_mode", "off")
+        if mode != "off":
+            if legacy:
+                lyrics = sorted((p / "edit/lyrics").glob("*.srt"))
+            else:
+                keys = (
+                    sorted({c["id"] for c in read(p / MUSIC)["cues"]})
+                    if (p / MUSIC).is_file()
+                    else []
+                )
+                lyrics = [
+                    captions.song_path(p, key, translated)
+                    for key in keys
+                    for translated in (False, True)
+                    if mode == "bilingual" or translated == (mode == "translation")
+                ]
+            paths.extend(f.relative_to(p).as_posix() for f in lyrics if f.is_file())
+    if legacy and MUSIC in paths and (p / LIBRARY).is_file():
+        paths.append(LIBRARY)
+    return paths
+
+
+def data_hash(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def input_hashes(p, stage, cfg, *, legacy=False):
+    """Review and render must agree on the sources that contribute to this version."""
+    paths = stage_inputs(p, stage, cfg, legacy=legacy)
+    if any(not (p / name).is_file() for name in paths):
+        return None
+    result = {name: digest(p / name) for name in paths}
+    if MUSIC in paths:
+        cues = read(p / MUSIC)["cues"]
+        if not legacy and (tracks := used_library(p, cues)):
+            result[LIBRARY] = data_hash(tracks)
+        if stage == "edit":
+            anchors = [
+                {
+                    k: c.get(k)
+                    for k in ("id", "at", "in", "dur", "bpm", "first", "beats")
+                }
+                for c in cues
+            ]
+            result[MUSIC] = data_hash(anchors)
+    if sha := config.review_hash(cfg, stage, legacy=legacy):
+        result["config.json#" + stage] = sha
+    return result
+
+
+def files(p, s, stage, *, legacy=False):
+    result = input_hashes(p, stage, config.project(p), legacy=legacy)
+    if result is None:
+        return None
     if stage in ("rough", "screen"):
         rec = s["renders"].get(stage)
         if not rec:
             return None
-        paths.append(rec["file"])
-    if any(not (p / name).is_file() for name in paths):
-        return None
-    return {name: digest(p / name) for name in paths}
+        for name in (rec["file"], rec.get("audition")):
+            if name:
+                if not (p / name).is_file():
+                    return None
+                result[name] = digest(p / name)
+    return result
+
+
+def progress(p, s):
+    for stage in STAGES:
+        rec = s["approvals"].get(stage)
+        if not rec:
+            return stage, []
+        actual = files(p, s, stage, legacy=rec.get("scope") != 2) or {}
+        old = rec["files"]
+        if actual != old:
+            return stage, sorted(
+                k for k in actual.keys() | old.keys() if actual.get(k) != old.get(k)
+            )
+    return "final", []
 
 
 def current(p, s):
-    for stage in STAGES:
-        rec = s["approvals"].get(stage)
-        if not rec or files(p, s, stage) != rec["files"]:
-            return stage
-    return "final"
+    return progress(p, s)[0]
 
 
 def require(p, s, target):
@@ -219,29 +343,109 @@ def invalidate(s, stage):
     s["renders"].pop("final", None)
 
 
-def status(p):
+def check_feedback(p, path, result, item):
+    data = read(path.expanduser())
+    check(
+        isinstance(data, dict)
+        and isinstance(data.get("version"), str)
+        and isinstance(data.get("notes"), list),
+        "需要审片页导出的版本和意见列表",
+    )
+    count = len(data["notes"])
+    if not result.get("version") or data["version"] != result["version"]:
+        return {
+            "count": count,
+            "matches": False,
+            "action": "先按旧版镜头和声音重新定位",
+        }
+    probe_file = (p / item["file"]).with_name("probe.json")
+    duration = float(read(probe_file)["format"]["duration"])
+    for i, n in enumerate(data["notes"], 1):
+        check(
+            isinstance(n, dict)
+            and isinstance(n.get("text"), str)
+            and n["text"].strip(),
+            f"第 {i} 条意见缺少内容",
+        )
+        num(n.get("at"), 0, duration + 0.001)
+        check(
+            type(n.get("withMusic", False)) is bool
+            and (not n.get("withMusic") or item.get("audition")),
+            f"第 {i} 条意见的配乐标记与样片不符",
+        )
+    return {"count": count, "matches": True}
+
+
+def status(p, notes=None):
     s = state(p)
-    now = current(p, s)
-    pending = False
-    lines = ["# 审片台", f"\n当前阶段 **{now}**\n"]
+    now, changed = progress(p, s)
+    past = list(STAGES)[: list(STAGES).index(now)] if now != "final" else list(STAGES)
+    result = {"stage": now, "state": "export" if now == "final" else "prepare"}
+    if past:
+        result["last_approved"] = past[-1]
+    item = s["renders"].get(now)
+    if item and not changed:
+        movie = p / item["file"]
+        if now == "final":
+            valid = movie.is_file() and digest(movie) == item["files"]["film.mp4"]
+        else:
+            actual = files(p, s, now, legacy=item.get("scope") != 2)
+            valid = actual == item["files"]
+            if actual and not valid:
+                changed = sorted(differences(item["files"], actual))
+        if valid:
+            page = movie.with_name("review.html")
+            result.update(
+                state="verify" if now == "final" else "review",
+                version=movie.parent.name,
+                review=(page if page.is_file() else movie).relative_to(p).as_posix(),
+            )
+        elif not changed:
+            changed = [
+                item["file"]
+                if not movie.is_file() or now == "final"
+                else "样片或输入文件"
+            ]
+    if changed:
+        result.update(state="stale", changed=changed[:3], details="status.md")
+    if notes:
+        result["feedback"] = check_feedback(p, notes, result, item)
+    labels = {
+        "prepare": "待准备",
+        "review": "样片待审",
+        "stale": "原版本已过期",
+        "export": "待导出",
+        "verify": "成片待通看",
+    }
+    title = TITLES.get(now, "高清交付")
+    lines = [
+        "# 审片台",
+        f"## {title} · {labels[result['state']]}",
+        config.describe(config.project(p)),
+        "",
+    ]
+    if "review" in result:
+        lines.append(f"[打开当前版本 {result['version']}]({result['review']})")
+    if changed:
+        lines.append("请从本阶段复核。变更涉及 " + "、".join(changed))
     for stage in STAGES:
-        pending |= now == stage
         rec = s["approvals"].get(stage)
-        mark = "待处理" if pending else "通过"
-        if pending and rec:
-            mark = "已过期"
+        mark = "通过" if stage in past else "已过期" if rec else "待处理"
         lines.append(
-            f"- {stage} · {TITLES[stage]} · {mark}"
-            + (f" · {rec['note']}" if rec else "")
+            f"- {TITLES[stage]} · {mark}" + (f" · {rec['note']}" if rec else "")
         )
-    for name, item in s["renders"].items():
-        page = Path(item["file"]).with_name("review.html").as_posix()
-        lines.append(
-            f"- 最近输出 {name} [审片页]({page}) · [视频]({item['file']})（有效性以审核状态为准）"
-        )
-    lines.append("\n通过全片审看后才考虑发布。程序不会代发。")
-    write(p / "status.md", "\n".join(lines) + "\n")
-    print("\n".join(lines))
+    lines.append("旧版保留在 renders/，通看成片后由导演决定是否发布。")
+    write(p / "status.md", "\n\n".join(lines) + "\n")
+    return result
+
+
+def render_matches(p, s, stage, snapshot):
+    item = s["renders"].get(stage)
+    if not item or snapshot is None:
+        return False
+    if item.get("scope") != 2:
+        snapshot = files(p, s, stage, legacy=True)
+    return item["files"] == snapshot
 
 
 def decision(p, stage, note, undo=False):
@@ -263,20 +467,32 @@ def decision(p, stage, note, undo=False):
         snapshot = files(p, s, stage)
         check(snapshot, "缺少审核文件或样片")
         if stage in ("rough", "screen"):
-            check(
-                s["renders"][stage]["files"] == snapshot, "样片或输入已变更，请重新渲染"
+            check(render_matches(p, s, stage, snapshot), "样片或输入已变更，请重新渲染")
+        for name in stage_inputs(p, stage, config.project(p)):
+            dest = (
+                folder
+                / ("lyrics" if name.startswith("edit/lyrics/") else "")
+                / Path(name).name
             )
-        for name in STAGES[stage]:
-            folder.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(p / name, folder / Path(name).name)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(p / name, dest)
+        if LIBRARY in snapshot:
+            write(folder / Path(LIBRARY).name, used_library(p, read(p / MUSIC)["cues"]))
+        if (p / "config.json").is_file():
+            write(folder / "config.json", config.project(p))
         saved = s["renders"].get(stage)
         invalidate(s, stage)
         if saved:
             s["renders"][stage] = saved
-        s["approvals"][stage] = {"id": folder.name, "note": note, "files": snapshot}
+        s["approvals"][stage] = {
+            "scope": 2,
+            "id": folder.name,
+            "note": note,
+            "files": snapshot,
+        }
     write(
         folder / "decision.json",
         {"stage": stage, "undo": undo, "note": note, "state": s},
     )
     write(p / "state.json", s)
-    status(p)
+    return status(p)

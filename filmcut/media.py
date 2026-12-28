@@ -4,7 +4,7 @@ import hashlib
 import html
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-from .core import check, ff, num, probe, read, stamp, write
+from .core import check, ff, num, probe, read, stamp, state, write
 
 VIDEO = {
     ".mp4",
@@ -59,11 +59,21 @@ def relink(p, old, new):
         len({Path(r["path"]) for r in records.values()}) == len(records),
         "多条素材指向同一文件",
     )
+    s = state(p)
+    roots = []
+    for name in s.get("scan_roots", []):
+        root = type(origin)(name)
+        if root.is_relative_to(origin):
+            name = str(target.joinpath(*root.relative_to(origin).parts))
+        elif origin.is_relative_to(root):
+            roots.append(str(target))
+        roots.append(name)
     write(p / "history" / stamp() / "catalog-before.json", read(out))
     write(out, records)
-    print(
-        f"已抽样核对并重连 {replaced} 项，保留 ID。请用完整目录重新 scan 刷新预览页并复核。"
-    )
+    if roots:
+        s["scan_roots"] = list(dict.fromkeys(roots))
+        write(p / "state.json", s)
+    return {"relinked": replaced, "next": "scan"}
 
 
 def signature(path):
@@ -119,7 +129,7 @@ def inspect_range(p, key, start, end, step):
         if t >= end:
             break
         frame(p, r["path"], folder / f"{key}-{t:010.3f}.jpg", t, 640)
-    print(folder)
+    return {"frames": folder.relative_to(p).as_posix()}
 
 
 def record(p, path):
@@ -161,12 +171,24 @@ def record(p, path):
     }
 
 
-def scan(p, roots, pictures=True):
-    roots = [Path(x).expanduser().resolve(strict=True) for x in roots] or [
-        p / "raw",
-        p / "music",
-    ]
+def scan(p, roots, pictures=True, *, replace=False, dry_run=False):
+    s = state(p)
+    index = p / "edit/catalog.json"
+    prior = read(index) if index.exists() else {}
+    previous = s.get("scan_roots", [])
+    check(not replace or roots, "替换范围时请提供完整的素材目录")
+    check(
+        roots or previous or not prior,
+        "旧工程没有扫描范围，请先指定原来的全部目录，不会推测扫描上级文件夹",
+    )
+    requested = [Path(x).expanduser().resolve() for x in roots]
+    saved = [] if replace else [Path(x) for x in previous]
+    roots = list(dict.fromkeys([*saved, *requested])) or [p / "raw"]
     for root in roots:
+        check(
+            root.is_dir() and root.resolve() == root,
+            f"目录离线或已改变，请先重连 {root}。旧索引保留",
+        )
         check(
             root.is_dir() and not (p == root or p.is_relative_to(root)),
             "请指定源素材文件夹，不要扫描项目根或上层目录",
@@ -182,22 +204,49 @@ def scan(p, roots, pictures=True):
             x.resolve()
             for root in roots
             for x in root.rglob("*")
-            if x.suffix.lower() in VIDEO | AUDIO | IMAGE and x.is_file()
+            if x.suffix.lower() in VIDEO | AUDIO | IMAGE
+            and x.is_file()
+            and x.resolve().is_relative_to(root)
         }
     )
+    known = {Path(r["path"]): key for key, r in prior.items()}
+    missing = set(known).difference(paths)
+    check(
+        not missing or replace,
+        f"有 {len(missing)} 条旧素材未找到，索引保留。请重连、补齐目录或用 --replace --dry-run 核对范围",
+    )
+    if dry_run:
+        return {
+            "preview": True,
+            "added": len(set(paths).difference(known)),
+            "removed": len(missing),
+            "removed_roots": [x for x in previous if Path(x) not in roots],
+            "removed_ids": sorted(known[x] for x in missing),
+        }
     result, errors, rows = {}, [], []
     folder = p / "cache/stills"
     folder.mkdir(exist_ok=True)
-    index = p / "edit/catalog.json"
-    prior = read(index) if index.exists() else {}
-    known = {Path(r["path"]): key for key, r in prior.items()}
     for src in paths:
         key = known.get(src, hashlib.sha256(str(src).encode()).hexdigest()[:12])
         check(key not in result, "素材 ID 冲突")
         try:
-            r = record(p, src)
+            old = prior.get(key)
+            if (
+                requested
+                and old
+                and not any(src.is_relative_to(x) for x in requested)
+                and signature(src) == old["signature"]
+            ):
+                r = old
+            else:
+                r = record(p, src)
         except (OSError, ValueError, KeyError) as e:
             errors.append(f"{src} {e}")
+            if key in prior:
+                write(p / "logs/scan.txt", "\n".join(errors))
+                raise ValueError(
+                    f"无法读取既有素材 {key}，保留旧索引。见 logs/scan.txt"
+                ) from e
             continue
         result[key] = r
         thumbs = ""
@@ -231,6 +280,8 @@ def scan(p, roots, pictures=True):
     if prior and prior != result:
         write(p / "history" / stamp() / "catalog-before.json", prior)
     write(index, result)
+    s["scan_roots"] = list(map(str, roots))
+    write(p / "state.json", s)
     write(
         p / "edit/index.html",
         """<!doctype html><html lang="zh"><meta charset="utf-8">
@@ -246,6 +297,12 @@ input{background:#25282b;color:white;border:1px solid #777;padding:12px;width:75
         + "".join(rows)
         + "</html>",
     )
-    print(
-        f"{len(rows)} 项，{len(errors)} 条异常，打开 {p}/edit/index.html。重新扫描会重建索引，请始终包含所有素材目录。"
-    )
+    summary = {
+        "total": len(result),
+        "added": len(result.keys() - prior.keys()),
+        "removed": len(missing),
+        "index": "edit/index.html",
+    }
+    if errors:
+        summary.update(warnings=len(errors), log="logs/scan.txt")
+    return summary
