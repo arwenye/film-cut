@@ -1,4 +1,5 @@
 import React from 'react';
+import {Zine} from './zine';
 import {Composition, registerRoot, useCurrentFrame, useVideoConfig} from 'remotion';
 
 const clamp = x => Math.max(0, Math.min(1, x));
@@ -10,7 +11,7 @@ const serif = 'Noto Serif CJK SC, Songti SC, SimSun, serif';
 // All animation is a function of the film frame, including after a cut or a seek.
 function Card({card, frame, width, height, fps}) {
   const {kind, title, sub, label, accent, anchor, scale, count, theme} = card;
-  const t = frame / Math.min(fps * 1.32 / card.speed, count * 0.45);
+  const t = card.still ? 1.5 : frame / Math.min(fps * 1.32 / card.speed, count * 0.45);
   const out = silk((count - 1 - frame) / Math.min(fps * 0.6 / card.speed, count * 0.25));
   const f = frame / count;
   const draw = ease(t);
@@ -39,6 +40,8 @@ function Card({card, frame, width, height, fps}) {
       fontSize={pt*fit} fontWeight={weight} fontFamily={family}
       letterSpacing={spacing*fit} opacity={a}>{str}</text>;
   }
+  if (card.layout) return <Zine {...{card,width,height,font,sans,text,draw}}
+    fade={card.still ? 1 : out*silk(t*2.6)} />;
   const micro = {family: sans, spacing: 5, weight: 500, color: accent};
   const center = {align: 'middle'};
   const small = {...center, family: sans, spacing: 6, delay: 0.38};

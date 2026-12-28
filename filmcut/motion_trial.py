@@ -4,7 +4,7 @@ import json
 import shutil
 from pathlib import Path
 
-from . import captions, config, motion
+from . import captions, config, delivery, media, motion
 from .core import (
     check,
     current,
@@ -12,6 +12,8 @@ from .core import (
     digest,
     ff,
     input_hashes,
+    num,
+    read,
     stamp,
     state,
     write,
@@ -27,6 +29,10 @@ def options(commands):
     sub.add_parser("preview", help="在已审粗剪上试一份包装单").add_argument(
         "recipe", type=Path
     )
+    poster = sub.add_parser("poster", help="用已盘点的照片或原片画面试纸刊封面")
+    poster.add_argument("id", help="素材 ID")
+    poster.add_argument("recipe", type=Path, help="含 layout 的包装单")
+    poster.add_argument("--at", type=float, default=0, help="原片秒数，照片用 0")
     for name in ("apply", "restore"):
         sub.add_parser(
             name, help="采用方案" if name == "apply" else "恢复采用前的包装"
@@ -104,7 +110,76 @@ def preview(p, spec, before, ctx, tl, total, cues):
     }
 
 
+def poster(p, key, spec, at):
+    src = read(p / "edit/catalog.json").get(key)
+    check(
+        src and src["kind"] in ("image", "video"), "请从已盘点的照片或视频选择素材 ID"
+    )
+    media.verify_source(key, src)
+    num(at)
+    if src["kind"] == "image":
+        check(at == 0, "照片无需指定时间")
+    else:
+        check(at < src["duration"], "取帧时间超出原片")
+    check(
+        isinstance(spec.get("cards"), list) and 1 <= len(spec["cards"]) <= 6,
+        "每次试做 1–6 张纸刊封面",
+    )
+    cards = motion.normalize(spec, 1, 6, poster=True)
+    w, h = config.size(config.project(p))
+    ratio = src["width"] / src["height"]
+    if src["rotation"] % 180:
+        ratio = 1 / ratio
+    filters = delivery.review_filters(src)
+    for c in cards:
+        c.update(still=True, window=motion.window(c["layout"], w, h, ratio))
+    folder = p / "renders" / stamp()
+    folder.mkdir(parents=True)
+    files = []
+    with motion.frames(p, folder, cards, 1, len(cards), w, h) as directory:
+        for i, c in enumerate(cards):
+            x, y, a, b = c["window"]
+            check(a and b, "原片宽高比过于极端，请先选用常规画幅")
+            chain = ",".join(
+                [
+                    *filters,
+                    f"scale={a}:{b}:flags=lanczos",
+                    "setsar=1",
+                    "format=rgb24",
+                    f"pad={w}:{h}:{x}:{y}",
+                    "setpts=PTS-STARTPTS",
+                ]
+            )
+            out = folder / f"{i + 1}-{c['layout']}.png"
+            seek = ["-ss", f"{at:.6f}"] if at else []
+            ff(
+                p,
+                *seek,
+                "-i",
+                src["path"],
+                "-i",
+                f"{directory}/{i}.png",
+                "-filter_complex",
+                f"[0:V:0]{chain}[base];[base][1:v]overlay=format=rgb",
+                "-frames:v",
+                1,
+                "-map_metadata",
+                -1,
+                "-pix_fmt",
+                "rgb24",
+                "-update",
+                1,
+                out,
+                cwd=folder,
+            )
+            check(out.is_file(), "未取到画面，请稍微提前取帧")
+            files.append(out.relative_to(p).as_posix())
+    return {"posters": files}
+
+
 def execute(p, a):
+    if a.action == "poster":
+        return poster(p, a.id, config.load(a.recipe.expanduser()), a.at)
     ctx = context(p)
     tl, _, total, cues, _ = plan(p, True)
     path = p / motion.TRACK

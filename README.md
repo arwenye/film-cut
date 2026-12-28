@@ -8,7 +8,7 @@
 
 ## 本地试用
 
-**先试选片，无需接硬盘。** 解压本地试用包，在 Codex 中打开含本文件的文件夹。包内 `sample` 有两条合成视频。如果从 GitHub 获取代码，请自备一两段测试视频放入 `sample`。PR #7 合并前请用 `feature/scene-highlights` 分支。
+**先试选片，无需接硬盘。** 解压本地试用包，在 Codex 中打开含本文件的文件夹。包内 `sample` 有两条合成视频。如果从 GitHub 获取代码，请自备一两段测试视频放入 `sample`。自动分镜已合入 main。
 
 > 先检查 Python、FFmpeg 和 FFprobe。用 sample 里的素材新建 projects/try，按观察式纪录片预设，目标 75 秒，横屏 16:9。盘点后推荐最多六段，保留动作和停顿，告诉我打开哪个选片页。只在本地处理，先别剪，也别通过审核。
 
@@ -113,6 +113,10 @@ python3.12 -m filmcut projects/try config --preset essay --dry-run
 
 [包装试映](docs/motion.md)提供片名、章节、人物、地点、动态数字和片尾。粗剪通过后，在同一帧按 1、2 对照，按方向键逐帧看。采用前不动正片。需要时再安装本地 Remotion，已有工程保持原样。[六种样式示例](examples/motion.json)
 
+> 用船离岸前那一帧试两张封面。先看极简留白和档案章，选好再做四秒片头。
+
+[纸刊封面与片头](docs/motion.md#纸刊封面与片头)有六种版式。素材盘点后可先出 PNG。动态片头在粗剪通过后试映。重录、困难接点和局部返修可看[三种检查](docs/director.md#从-ai-cut-借来的三种检查)。
+
 ## 交付 4K 和 HDR
 
 > 导出一版 4K HDR，再留一版 4K SDR。先检查哪些素材可以保留 HDR。
@@ -145,7 +149,7 @@ python3.12 -m filmcut projects/try config --preset essay --dry-run
 |[film-cut](.agents/skills/film-cut/SKILL.md)|一句话起步、续剪、审片与回退|
 |[film-ingest](.agents/skills/film-ingest/SKILL.md)|盘点、自动分镜、精彩片段初筛、抽帧与重连|
 |[film-story](.agents/skills/film-story/SKILL.md)|拍摄建议、结构、分镜、选择理由|
-|[film-picture](.agents/skills/film-picture/SKILL.md)|主声音轨、机位切换、参考调色、转场与动态包装|
+|[film-picture](.agents/skills/film-picture/SKILL.md)|主声音轨、机位切换、参考调色、转场、纸刊封面与动态包装|
 |[film-dialogue](.agents/skills/film-dialogue/SKILL.md)|现场声、配音、逐词复核与字幕|
 |[film-bgm](.agents/skills/film-bgm/SKILL.md)|授权曲库选段、节拍建议、歌词冲突与混音|
 |[film-deliver](.agents/skills/film-deliver/SKILL.md)|审片输出、返工、导出与技术检查|

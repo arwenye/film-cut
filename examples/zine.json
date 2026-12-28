@@ -1,0 +1,10 @@
+{
+  "cards": [
+    {"kind":"title", "layout":"minimal", "title":"渡口来信", "label":"FIELD NOTES    01", "sub":"风停在离岸以前", "at":0, "dur":1.8},
+    {"kind":"title", "layout":"line", "title":"渡口来信", "label":"FIELD NOTES    01", "sub":"风停在离岸以前", "at":1.8, "dur":1.8},
+    {"kind":"place", "layout":"travel", "title":"渡口来信", "label":"FIELD NOTES    01", "sub":"风停在离岸以前", "at":3.6, "dur":1.8},
+    {"kind":"place", "layout":"stamp", "title":"渡口来信", "label":"FIELD NOTES    01", "sub":"风停在离岸以前", "at":5.4, "dur":1.8},
+    {"kind":"chapter", "layout":"abstract", "title":"渡口来信", "label":"FIELD NOTES    01", "sub":"风停在离岸以前", "at":7.2, "dur":1.8},
+    {"kind":"chapter", "layout":"tear", "title":"渡口来信", "label":"FIELD NOTES    01", "sub":"风停在离岸以前", "at":9, "dur":1.8}
+  ]
+}

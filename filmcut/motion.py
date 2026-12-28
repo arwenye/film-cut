@@ -13,6 +13,26 @@ ENGINE = Path(__file__).resolve().parents[1] / "motion"
 TRACK = "edit/motion.json"
 ANCHORS = {"title": 5, "chapter": 5, "person": 1, "place": 7, "stat": 4, "credits": 5}
 STYLE = {"theme", "accent", "font", "scale", "color", "speed"}
+# Largest photo window (x, y, width, height) on landscape and upright paper.
+LAYOUTS = {
+    "minimal": ((0.23, 0.27, 0.32, 0.46), (0.20, 0.23, 0.60, 0.34)),
+    "line": ((0.12, 0.22, 0.46, 0.56), (0.13, 0.16, 0.74, 0.43)),
+    "travel": ((0.065, 0.10, 0.53, 0.80), (0.07, 0.08, 0.86, 0.53)),
+    "stamp": ((0, 0, 0.60, 1), (0, 0, 1, 0.63)),
+    "abstract": ((0.05, 0.09, 0.52, 0.82), (0.07, 0.07, 0.86, 0.50)),
+    "tear": ((0, 0, 0.61, 1), (0, 0, 1, 0.63)),
+}
+
+
+def window(layout, w, h, aspect=None):
+    """Keep a whole photo inside the aperture. Moving footage stays in place."""
+    x, y, a, b = LAYOUTS[layout][w <= h]
+    x, y, a, b = x * w, y * h, a * w, b * h
+    if aspect:
+        rw, rh = min(a, b * aspect), min(b, a / aspect)
+        x, y = x + (a - rw) / 2, y + (b - rh) / 2
+        a, b = rw, rh
+    return [round(v / 2) * 2 for v in (x, y, a, b)]
 
 
 def version():
@@ -20,7 +40,7 @@ def version():
         [digest(Path(__file__))]
         + [
             digest(ENGINE / name)
-            for name in ("cards.jsx", "render.mjs", "package-lock.json")
+            for name in ("cards.jsx", "zine.jsx", "render.mjs", "package-lock.json")
         ]
     )
 
@@ -52,7 +72,7 @@ def style(obj):
     }
 
 
-def normalize(spec, fps, total):
+def normalize(spec, fps, total, *, poster=False):
     check(
         isinstance(spec, dict)
         and set(spec) <= STYLE | {"cards"}
@@ -65,6 +85,9 @@ def normalize(spec, fps, total):
     end = 0
     for i, c in enumerate(spec["cards"], 1):
         desc = f"包装第 {i} 项"
+        if poster:
+            check(isinstance(c, dict) and "layout" in c, desc + " 需要纸刊版式 layout")
+            c = {"kind": "title", **c, "at": i - 1, "dur": 1}
         check(
             isinstance(c, dict)
             and isinstance(c.get("kind"), str)
@@ -74,6 +97,22 @@ def normalize(spec, fps, total):
         kind = c["kind"]
         allowed = STYLE | {"kind", "title", "label", "sub", "position", "at", "dur"}
         fields = {}
+        colors = {}
+        if "layout" in c:
+            check(
+                kind in ("title", "chapter", "place"),
+                desc + " 纸刊只用于片名、章节或地点",
+            )
+            check(
+                isinstance(c["layout"], str) and c["layout"] in LAYOUTS,
+                desc + " 版式请选择 " + "/".join(LAYOUTS),
+            )
+            check(
+                "position" not in c, desc + " 纸刊版式已固定图文位置，请移除 position"
+            )
+            allowed.add("layout")
+            fields["layout"] = c["layout"]
+            colors = {"color": "#232820", "accent": "#C34025"}
         if kind == "stat":
             allowed |= {"value", "unit"}
             v = num(c["value"], -9999999, 9999999)
@@ -108,7 +147,7 @@ def normalize(spec, fps, total):
                 start=start,
                 count=count,
                 **fields,
-                **style({**defaults, **c}),
+                **style({**colors, **defaults, **c}),
             )
         )
     return cards
@@ -125,14 +164,16 @@ def warnings(cards, fps, events, cfg):
         a, b = c["start"] / fps, (c["start"] + c["count"]) / fps
         label = f"包装 {a:.3f}–{b:.3f} 秒 · {c['title']}"
         yield label
+        if "layout" in c:
+            yield label + " 纸面会遮住取景窗外的画面，请核对人物、动作和字幕对比度"
         if len(c["title"] + c["sub"]) > 8 * (b - a):
             yield label + " 阅读时间偏短"
         for role, rows in events.items():
             pos = captions.POSITIONS[layout[role]["position"]]
-            if (pos - 1) // 3 == (c["anchor"] - 1) // 3 and any(
+            if ("layout" in c or (pos - 1) // 3 == (c["anchor"] - 1) // 3) and any(
                 x < b and y > a for x, y, _ in rows
             ):
-                yield label + f" 与 {role} 在同一行区域，检查遮挡"
+                yield label + f" 与 {role} 同时出现，检查遮挡"
 
 
 @contextmanager
@@ -147,10 +188,16 @@ def frames(p, folder, cards, fps, duration, width, height):
     )
     with TemporaryDirectory(dir=folder) as temp:
         job = Path(temp).resolve()
+        prepared = [
+            {**c, "window": window(c["layout"], width, height)}
+            if "layout" in c and "window" not in c
+            else c
+            for c in cards
+        ]
         write(
             job / "job.json",
             {
-                "cards": cards,
+                "cards": prepared,
                 "fps": fps,
                 "frames": round(duration * fps),
                 "width": width,
