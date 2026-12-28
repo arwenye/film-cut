@@ -30,6 +30,21 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(result.returncode == 0, ok, result.stderr)
         return result.stdout
 
+    def test_defaults_and_reference_cover_every_setting(self):
+        library = config.load(config.LIBRARY)
+        fields = set().union(*config.GROUPS.values())
+        self.assertEqual(set(library["defaults"]), fields)
+        config.validate({**library["defaults"], "preset": "base"})
+        reference = (config.LIBRARY.parent / "docs/config.md").read_text(
+            encoding="utf8"
+        )
+        documented = {
+            line.split("`")[1]
+            for line in reference.splitlines()
+            if line.startswith("| `")
+        }
+        self.assertEqual(documented, fields)
+
     def test_template_and_isolation(self):
         self.assertEqual(
             config.template()["preset"], config.load(config.LIBRARY)["default_preset"]
