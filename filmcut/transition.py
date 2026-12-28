@@ -5,7 +5,7 @@ import json
 from itertools import pairwise
 from pathlib import Path
 
-from . import config, joins
+from . import config, delivery, joins
 from .core import check, ff, probe, read, stamp, write
 from .edit import plan
 from .media import VIDEO
@@ -195,7 +195,10 @@ def excerpt(p, folder, tl, cfg, after, name, window):
         shots[after + 1] if right["dur"] <= window and after + 1 < len(shots) else None
     )
     right["dur"] = min(window, right["dur"])
-    rec709 = any("color" in shot for shot in shots)
+    rec709 = any(
+        "color" in shot or data[shot["id"]]["transfer"] in delivery.CURVES
+        for shot in shots
+    )
     w, h = config.size(cfg, False)
     parts = []
     for i, (shot, before, following) in enumerate(

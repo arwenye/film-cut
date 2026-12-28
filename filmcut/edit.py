@@ -1,7 +1,7 @@
 import importlib.util
 import sys
 
-from . import captions, config, grading, joins
+from . import captions, config, delivery, grading, joins
 from .core import check, num, read, run, stamp, state, write
 from .library import include_tracks
 from .media import catalog
@@ -38,7 +38,6 @@ def plan(p, finish=False, cfg=None, *, trial=None):
     cuts = []
     notes = []
     frames = 0
-    rec709 = any("color" in shot for shot in tl["shots"])
     for i, shot in enumerate(tl["shots"]):
         r = region(data, shot, "video")
         count = round(shot["dur"] * fps)
@@ -73,20 +72,20 @@ def plan(p, finish=False, cfg=None, *, trial=None):
         if framing == "crop":
             notes.append(f"镜头 {i + 1} 居中裁切，检查人物和画面边缘")
         grading.equalizer(shot)
-        if rec709:
-            grading.sdr(r["transfer"], r["primaries"], r["space"])
+        tr = delivery.signal(r)
+        if tr:
+            check(
+                not shot.get("grade") and "color" not in shot,
+                f"镜头 {i + 1} 为 HDR，不可套用 SDR 调色。请移除 grade 和 color",
+            )
+            notes.append(
+                f"镜头 {i + 1} · HDR {delivery.CURVES[tr]}，审片版映射至 Rec.709，HDR 交付请用 render final --hdr"
+            )
         if "color" in shot:
             grading.validate(shot["color"])
         fade = num(shot.get("fade_black", 0), 0, shot["dur"] / 2)
         if fade:
             notes.append(f"镜头 {i + 1} 带黑场，确认叙事动机")
-        if (
-            r["transfer"] in ("smpte2084", "arib-std-b67", "log100", "log316")
-            or r["primaries"] == "bt2020"
-        ):
-            raise ValueError(
-                f"{shot['id']} 为 HDR/广色域或 Log，请先生成并审核 SDR 工作副本"
-            )
         if not r["transfer"]:
             notes.append(f"镜头 {i + 1} 色彩标签缺失，核实是否为 Log 或 HDR")
         frames += count

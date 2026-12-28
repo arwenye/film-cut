@@ -147,7 +147,7 @@ def inspect(shots, data, fps, protect):
     return notes
 
 
-def graph(shot, prev, nxt, data, fps, size_filters):
+def graph(shot, prev, nxt, data, fps, size_filters, *, hdr=False):
     """Render one shot including its half of either adjacent transition."""
     inputs = []
     filters = []
@@ -189,7 +189,7 @@ def graph(shot, prev, nxt, data, fps, size_filters):
     vf = [
         f"trim=start_frame={start}:end_frame={start + n}",
         "setpts=PTS-STARTPTS",
-        "format=yuv420p",
+        "format=yuv420p10le" if hdr else "format=yuv420p",
     ]
     if incoming["effect"] in DIPS:
         vf.append(f"fade=t=in:s=0:n={head}:color={incoming['effect']}")

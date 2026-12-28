@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import captions, color, config, transition
+from . import captions, color, config, delivery, transition
 from .core import STAGES, configure, decision, init, state, status
 from .edit import plan, transcribe
 from .library import shortlist
@@ -55,6 +55,7 @@ def main():
     commands.add_parser("beats", help="可选 librosa 测拍").add_argument("id")
     cmd = commands.add_parser("check", help="检查镜头表，加 --mix 后也检查配乐字幕")
     cmd.add_argument("--mix", action="store_true")
+    cmd.add_argument("--hdr", action="store_true", help="先检查 HDR 来源、曲线和编码器")
     cmd = commands.add_parser("transcribe", help="可选 Whisper 识别粗剪原声")
     cmd.add_argument("--model", default="small")
     cmd.add_argument("--language", default="zh")
@@ -62,8 +63,13 @@ def main():
         cmd = commands.add_parser(name, help="记录导演通过或撤回的意见")
         cmd.add_argument("stage", choices=STAGES)
         cmd.add_argument("--note", required=True)
-    commands.add_parser("render", help="渲染对应版本").add_argument(
-        "stage", choices=("rough", "screen", "final")
+    cmd = commands.add_parser("render", help="渲染对应版本")
+    cmd.add_argument("stage", choices=("rough", "screen", "final"))
+    cmd.add_argument(
+        "--4k", dest="uhd", action="store_true", help="按工程画幅导出 4K 档，仅 final"
+    )
+    cmd.add_argument(
+        "--hdr", action="store_true", help="沿用原片 PQ 或 HLG 的 10 位 HDR，仅 final"
     )
     color.options(commands)
     transition.options(commands)
@@ -96,15 +102,17 @@ def main():
     if a.command == "beats":
         return analyze(p, a.id)
     if a.command == "check":
-        _, _, duration, cues, _ = plan(p, a.mix)
+        tl, data, duration, cues, _ = plan(p, a.mix)
         result = {"seconds": duration, "report": "edit/checks.md"}
+        if a.hdr:
+            result["hdr"] = delivery.CURVES[delivery.choose(p, tl["shots"], data, True)]
         if a.mix or cues:
             result["music"] = "edit/music-review.md"
         return result
     if a.command == "transcribe":
         return transcribe(p, a.model, a.language)
     if a.command == "render":
-        return render(p, a.stage)
+        return render(p, a.stage, uhd=a.uhd, hdr=a.hdr)
     return decision(p, a.stage, a.note, a.command == "reopen")
 
 
