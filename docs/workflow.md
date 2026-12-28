@@ -19,7 +19,7 @@ git clone https://github.com/arwenye/film-cut.git
 cd film-cut
 py -3.12 -V
 ffprobe -version
-ffmpeg -hide_banner -filters | Select-String ' ass |ebur128|alimiter'
+ffmpeg -hide_banner -filters | Select-String ' ass |ebur128|alimiter|lut3d'
 py -3.12 -m filmcut.demo
 ```
 
@@ -32,7 +32,7 @@ git clone https://github.com/arwenye/film-cut.git
 cd film-cut
 python3.12 -V
 ffprobe -version
-ffmpeg -hide_banner -filters | grep -E ' ass |ebur128|alimiter'
+ffmpeg -hide_banner -filters | grep -E ' ass |ebur128|alimiter|lut3d'
 python3.12 -m filmcut.demo
 ```
 
@@ -100,7 +100,7 @@ py -3.12 -m filmcut $P relink "E:\旅行" "F:\旅行"
 |看到的阶段|操作和停下来的位置|
 |---|---|
 |select|完成 selects.md，确认隐私、漏选和备用段落，再 approve select|
-|edit|完成 story.md 和 [timeline.json](timeline.md)，执行 check，审镜头表，再 approve edit|
+|edit|完成 story.md 和 [timeline.json](timeline.md)，可按场景[统一机位和试色](color.md)，执行 check，审镜头表，再 approve edit|
 |rough|运行 render rough，先看无配乐、无字幕的低清版，满意再 approve rough|
 |screen|可选 transcribe，校对字幕和音乐，更新 mix.md，运行 render screen。需要提前看风险时才单独运行 check --mix。完整试听后 approve screen|
 |final|运行 render final，核对实际画幅与输出、授权及报告，通看后人工决定是否发布|
@@ -128,7 +128,7 @@ status 只列当前步骤、上次通过的阶段和适用的入口。status.md 
 
 ## 6　命令与排错
 
-14 个子命令成功时标准输出只含一行 UTF-8 JSON，路径通常相对本片根目录。独立运行 config 返回完整配置。失败时退出码非零，错误提示走标准错误。调用脚本需要从之前的文字输出切换为 JSON 解析。示例为仅预览改时长的结果。
+各子命令成功时标准输出只含一行 UTF-8 JSON，路径通常相对本片根目录。独立运行 config 返回完整配置。失败时退出码非零，错误提示走标准错误。调用脚本需要从之前的文字输出切换为 JSON 解析。示例为仅预览改时长的结果。
 
 ```json
 {"changed":{"target_seconds":90},"preview":true,"review_from":"brief"}

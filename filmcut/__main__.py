@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import captions, config
+from . import captions, color, config
 from .core import STAGES, configure, decision, init, state, status
 from .edit import plan, transcribe
 from .library import shortlist
@@ -65,6 +65,7 @@ def main():
     commands.add_parser("render", help="渲染对应版本").add_argument(
         "stage", choices=("rough", "screen", "final")
     )
+    color.options(commands)
     a = parser.parse_args()
     p = a.project.expanduser().resolve()
     if a.command != "init":
@@ -75,6 +76,8 @@ def main():
         if len(sys.argv) == 3:
             return config.project(p)
         return configure(p, config.resolve(a, p), a.dry_run)
+    if a.command == "color":
+        return color.color(p, a)
     if a.command == "scan":
         return scan(p, a.roots, not a.fast, replace=a.replace, dry_run=a.dry_run)
     if a.command == "status":

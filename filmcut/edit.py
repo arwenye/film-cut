@@ -1,7 +1,7 @@
 import importlib.util
 import sys
 
-from . import captions, config
+from . import captions, config, grading
 from .core import check, num, read, run, stamp, state, write
 from .library import include_tracks
 from .media import catalog
@@ -38,6 +38,7 @@ def plan(p, finish=False, cfg=None):
     cuts = []
     notes = []
     frames = 0
+    rec709 = any("color" in shot for shot in tl["shots"])
     for i, shot in enumerate(tl["shots"]):
         r = region(data, shot, "video")
         count = round(shot["dur"] * fps)
@@ -71,11 +72,11 @@ def plan(p, finish=False, cfg=None):
         check(framing in ("pad", "crop"), "镜头 framing 仅支持 pad 或 crop")
         if framing == "crop":
             notes.append(f"镜头 {i + 1} 居中裁切，检查人物和画面边缘")
-        grade = shot.get("grade", {})
-        check(set(grade) <= {"brightness", "contrast", "saturation"}, "未知调色参数")
-        num(grade.get("brightness", 0), -0.3, 0.3)
-        num(grade.get("contrast", 1), 0.5, 1.5)
-        num(grade.get("saturation", 1), 0, 2)
+        grading.equalizer(shot)
+        if rec709:
+            grading.sdr(r["transfer"], r["primaries"], r["space"])
+        if "color" in shot:
+            grading.validate(shot["color"])
         fade = num(shot.get("fade_black", 0), 0, shot["dur"] / 2)
         if fade:
             notes.append(f"镜头 {i + 1} 带黑场，确认叙事动机")
