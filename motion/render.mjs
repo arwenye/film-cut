@@ -3,6 +3,7 @@ import {bundle} from '@remotion/bundler';
 import {renderFrames, selectComposition} from '@remotion/renderer';
 import {appendFileSync, existsSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
+import {availableParallelism, cpus} from 'node:os';
 
 const dir = process.argv[2];
 const inputProps = JSON.parse(readFileSync(path.join(dir, 'job.json'), 'utf8'));
@@ -47,7 +48,9 @@ async function main() {
   };
   const rendered = await renderFrames({
     ...options, composition, frames, outputDir: null, imageFormat: 'png',
-    muted: true, concurrency: composition.width * composition.height > 3000000 ? 2 : 3,
+    muted: true,
+    concurrency: Math.min(availableParallelism(), cpus().length || 1,
+      composition.width * composition.height > 3000000 ? 2 : 3),
     onStart: () => progress(0), onFrameUpdate: progress,
     onFrameBuffer: (buffer, frame) => writeFileSync(path.join(dir, frame + '.png'), buffer),
   });
