@@ -86,6 +86,8 @@ py -3.12 -m filmcut $P scan
 py -3.12 -m filmcut $P inspect 真实ID 12 18 0.5
 ```
 
+要先找精彩片段，可选[自动分镜与原声选片](scenes.md)。运行 `py -3.12 -m filmcut $P scenes --limit 6`，打开返回的选片页。支持按 ID 限定素材，关闭前导出保留标记。只做盘点时跳过这一步。
+
 盘符从 E: 变为 F: 时，先运行下面命令再用新路径重扫。跨电脑先复制工程文件夹，保留 history 和 renders，Mac 上可把第二个目录改成 /Volumes/素材盘/旅行。每个根目录分别处理。
 
 ```powershell

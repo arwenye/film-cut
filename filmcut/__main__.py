@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import captions, chatcut, color, config, delivery, motion_trial, transition
+from . import captions, chatcut, color, config, delivery, motion_trial, scenes, transition
 from .core import STAGES, configure, decision, init, state, status
 from .edit import plan, transcribe
 from .library import shortlist
@@ -71,6 +71,7 @@ def main():
     cmd.add_argument(
         "--hdr", action="store_true", help="沿用原片 PQ 或 HLG 的 10 位 HDR，仅 final"
     )
+    scenes.options(commands)
     color.options(commands)
     transition.options(commands)
     motion_trial.options(commands)
@@ -93,6 +94,8 @@ def main():
         return transition.transition(p, a)
     if a.command == "color":
         return color.color(p, a)
+    if a.command == "scenes":
+        return scenes.execute(p, a)
     if a.command == "scan":
         return scan(p, a.roots, not a.fast, replace=a.replace, dry_run=a.dry_run)
     if a.command == "status":

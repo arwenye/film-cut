@@ -1,0 +1,456 @@
+"""Local shot boundaries and review suggestions. Never write an edit decision."""
+
+import json
+import math
+import re
+import tempfile
+from itertools import groupby, pairwise
+from pathlib import Path
+from statistics import median
+from typing import NamedTuple
+from urllib.parse import quote
+
+from . import config, delivery
+from .core import check, data_hash, ff, num, read, stamp, write
+from .media import catalog, signature
+
+
+def options(commands):
+    cmd = commands.add_parser("scenes", help="自动分镜并推荐值得回看的片段")
+    cmd.add_argument("ids", nargs="*", help="素材 ID，省略时分析已盘点的全部视频")
+    cmd.add_argument("--marks", type=Path, help="只核对选片页导出的标记文件")
+    cmd.add_argument("--limit", type=int, default=12, help="最多推荐几段，默认 12")
+    cmd.add_argument(
+        "--threshold",
+        type=float,
+        default=22.0,
+        help="切分阈值 5–80，越低越灵敏，默认 22",
+    )
+
+
+def metadata(path):
+    # Both filters use a microsecond time base. pts_time loses precision on long takes.
+    with path.open(encoding="utf8", errors="replace") as stream:
+        row = {}
+        for line in stream:
+            if line.startswith("frame:"):
+                if row:
+                    yield row
+                match = re.search(r"\bpts:\s*(-?\d+)", line)
+                check(match, "缺少有效时间戳，请检查原片")
+                row = {"time": int(match[1]) / 1_000_000}
+            elif line.startswith(("lavfi.signalstats.", "lavfi.astats.Overall.")):
+                key, _, value = line.partition("=")
+                row[key.rsplit(".", 1)[-1]] = float(value)
+        if row:
+            yield row
+
+
+class Frame(NamedTuple):
+    time: float
+    delta: float
+    y: float
+    u: float
+    v: float
+    contrast: float
+
+
+def measure(p, src, folder):
+    # Decode once at native frame times. Keep only small statistics, never raw frames.
+    vf = "scale=128:72:out_range=tv,format=yuv420p,settb=AVTB,signalstats,metadata=print:file=video.txt"
+    args = ["-map", "0:V:0", "-vf", vf]
+    if src["audio"]:
+        af = (
+            "aresample=8000,aformat=channel_layouts=mono,asetnsamples=n=2000:p=0,asettb=AVTB,"
+            "astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level,"
+            "ametadata=print:file=audio.txt"
+        )
+        args += ["-map", "0:a:0", "-af", af]
+    ff(
+        p,
+        "-xerror",
+        "-filter_threads",
+        1,
+        "-i",
+        src["path"],
+        *args,
+        "-f",
+        "null",
+        "-",
+        cwd=folder,
+    )
+    frames = [
+        Frame(
+            r["time"],
+            r["YDIF"] + 0.4 * (r["UDIF"] + r["VDIF"]),
+            r["YAVG"],
+            r["UAVG"],
+            r["VAVG"],
+            r["YHIGH"] - r["YLOW"],
+        )
+        for r in metadata(folder / "video.txt")
+        if 0 <= r["time"] < src["duration"]
+    ]
+    check(
+        frames and all(a.time <= b.time for a, b in pairwise(frames)),
+        "未解出有效连续的画面时间戳，请检查视频",
+    )
+    audio = {}
+    if src["audio"]:
+        for r in metadata(folder / "audio.txt"):
+            audio[round(r["time"] * 4)] = max(-80, r["RMS_level"])
+    return frames, audio
+
+
+def boundaries(frames, duration, threshold):
+    """Reject sustained motion and quick excursions back to the previous image."""
+    yield 0
+    last = 0
+    skip = 0
+    for i, f in enumerate(frames):
+        if not i or i <= skip or f.delta < threshold:
+            continue
+        context = frames[max(0, i - 4) : i] + frames[i + 1 : i + 5]
+        if f.delta < 2.5 * median(x.delta for x in context):
+            continue
+        before = frames[i - 1]
+        for j in range(i + 1, len(frames)):
+            after = frames[j]
+            if after.time - f.time > 0.18:
+                break
+            if (
+                after.delta >= threshold
+                and abs(after.y - before.y)
+                + abs(after.u - before.u)
+                + abs(after.v - before.v)
+                < 16
+            ):
+                skip = j
+                break
+        if skip < i and min(f.time - last, duration - f.time) >= 0.25:
+            yield i
+            last = f.time
+    yield len(frames)
+
+
+def cues(frames, audio, threshold):
+    # Ignore the cut itself. Compare each quarter second to its local surroundings.
+    bins = []
+    for k, group in groupby(frames, lambda f: int(f.time * 4)):
+        rows = list(group)
+        motion = [r.delta for r in rows if r is not frames[0] and r.delta < threshold]
+        bins.append((k, median(motion or [0]), median(r.contrast for r in rows)))
+    for i, (k, move, contrast) in enumerate(bins):
+        left, right = bins[max(0, i - 4) : i], bins[i + 1 : i + 5]
+        prior = median([v for _, v, _ in left] or [move])
+        later = median([v for _, v, _ in right] or [move])
+        why = []
+        score = 0
+        # Relative changes matter more than absolute volume. Do not invent silence
+        # at the start/end of a recording or when no sound stream is present.
+        levels = [audio[j] for j, _, _ in left if j in audio]
+        if k in audio and len(levels) >= 2:
+            baseline = median(levels)
+            db = audio[k] - baseline
+            if abs(db) >= 9 and max(audio[k], baseline) >= -48:
+                score += 1 + min(2, abs(db) / 15)
+                why.append("原声抬起" if db > 0 else "原声回落")
+        if prior > 1.5 and max(move, later) < prior * 0.35 and len(right) >= 2:
+            score += 2.5
+            why.append("画面由动转静")
+        elif (
+            move > 1.5
+            and move > 1.8 * min(prior, later)
+            and max(move, prior, later) < threshold
+        ):
+            score += min(2, move / 3 + 0.5)
+            why.append("画面变化集中")
+        if contrast >= 12:
+            score += min(1, contrast / 100)
+            if not why:
+                why.append(
+                    "平稳画面，适合留白"
+                    if max(move, prior, later) < 1
+                    else "画面有层次，复看动作"
+                )
+        if why:
+            yield score, k / 4 + 0.125, "、".join(why)
+
+
+def suggest(scene, frames, audio, threshold, seconds, fps):
+    start, end = scene["in"], scene["out"]
+    length = math.floor(min(end - start, seconds) * fps + 1e-7)
+    if length < fps:
+        return []
+    dur = round(length / fps, 9)
+    picks = []
+    occupied = set()
+
+    def priority(item):
+        score, at, _ = item
+        # Keep the onset of a sustained event. For steady shots prefer the middle.
+        return -score, at if score > 1 else abs(at - (start + end) / 2)
+
+    for score, at, why in sorted(cues(frames, audio, threshold), key=priority):
+        if not start <= at < end:
+            continue
+        begin = max(start, min(at - dur / 2, end - dur))
+        # Only one fallback per take. Distinct events in long takes can both surface.
+        if score <= 1 and picks:
+            break
+        bins = range(math.floor(begin * 4), math.ceil((begin + dur) * 4))
+        if not occupied.isdisjoint(bins):
+            continue
+        occupied.update(bins)
+        picks.append(
+            {
+                "id": scene["id"],
+                "scene": scene["scene"],
+                "in": round(begin, 9),
+                "at": at,
+                "dur": dur,
+                "why": why,
+                "score": round(score, 3),
+            }
+        )
+    return picks
+
+
+def analyze(p, key, src, threshold, seconds, fps, cache):
+    with tempfile.TemporaryDirectory(dir=cache) as tmp:
+        frames, audio = measure(p, src, Path(tmp))
+    scenes, picks = [], []
+    cuts = boundaries(frames, src["duration"], threshold)
+    for n, (a, b) in enumerate(pairwise(cuts), 1):
+        start = frames[a].time if a else 0
+        end = frames[b].time if b < len(frames) else src["duration"]
+        scene = {"id": key, "scene": n, "in": start, "out": end}
+        scenes.append(scene)
+        picks.extend(suggest(scene, frames[a:b], audio, threshold, seconds, fps))
+    return {"scenes": scenes, "picks": picks}
+
+
+def shortlist(picks, limit):
+    # Surface each source's best event before filling remaining slots with repeats.
+    first, more, seen = [], [], set()
+    for item in sorted(picks, key=lambda r: -r["score"]):
+        k = (item["id"], item["score"] > 1)
+        (more if k in seen else first).append(item)
+        seen.add(k)
+    return sorted(first + more, key=lambda r: r["score"] <= 1)[:limit]
+
+
+def preview(p, cache, pick, src):
+    dst = cache / (data_hash([pick["in"], pick["dur"]]) + ".mp4")
+    if not dst.is_file():
+        filters = (
+            delivery.review_filters(src)
+            if src.get("transfer") in delivery.CURVES
+            else []
+        )
+        filters.extend(
+            [
+                "scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                "format=yuv420p",
+            ]
+        )
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:
+            part = Path(tmp) / "preview.mp4"
+            ff(
+                p,
+                "-ss",
+                pick["in"],
+                "-t",
+                pick["dur"],
+                "-i",
+                src["path"],
+                "-map",
+                "0:V:0",
+                "-map",
+                "0:a:0?",
+                "-vf",
+                ",".join(filters),
+                "-c:v",
+                "libx264",
+                "-crf",
+                23,
+                "-preset",
+                "veryfast",
+                "-c:a",
+                "aac",
+                "-ac",
+                2,
+                "-ar",
+                48000,
+                "-map_metadata",
+                -1,
+                part,
+            )
+            part.replace(dst)
+    return "../" + cache.name + "/" + dst.name
+
+
+def check_marks(p, path, data):
+    marks = read(path.expanduser())
+    check(
+        isinstance(marks, dict)
+        and isinstance(marks.get("version"), str)
+        and re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{6}", marks["version"])
+        and isinstance(marks.get("selections"), list)
+        and marks["selections"],
+        "需要选片页导出的版本和保留标记",
+    )
+    base = p / "cache/scenes" / marks["version"]
+    check((base / "scenes.json").is_file(), "未找到对应选片版本，请核对工程或重新选片")
+    report = read(base / "scenes.json")
+    ranges = {
+        (
+            r["id"],
+            r["scene"],
+            r["in"],
+            round(r["out"] if "out" in r else r["in"] + r["dur"], 9),
+        )
+        for rows in (report["scenes"], report["highlights"])
+        for r in rows
+    }
+    for i, mark in enumerate(marks["selections"], 1):
+        check(
+            isinstance(mark, dict) and isinstance(mark.get("id"), str),
+            f"第 {i} 条标记缺少素材 ID",
+        )
+        key = mark["id"]
+        src = report["sources"].get(key)
+        check(
+            src
+            and key in data
+            and mark.get("sample") == src["sample"] == data[key]["sample"]
+            and src["signature"] == data[key]["signature"],
+            f"第 {i} 条素材已变化或失效，请重做分镜",
+        )
+        check(
+            type(mark.get("scene")) is int
+            and (
+                key,
+                mark["scene"],
+                num(mark.get("in")),
+                round(num(mark.get("out")), 9),
+            )
+            in ranges,
+            f"第 {i} 条标记不在该版选片范围内",
+        )
+    return {
+        "matched": len(marks["selections"]),
+        "review": (base / "index.html").relative_to(p).as_posix(),
+    }
+
+
+def execute(p, args):
+    num(args.limit, 1, 100)
+    num(args.threshold, 5, 80)
+    check((p / "edit/catalog.json").is_file(), "请先运行 scan 盘点视频")
+    data = catalog(p)
+    if args.marks:
+        check(not args.ids, "核对标记时请省略素材 ID")
+        return check_marks(p, args.marks, data)
+    keys = list(dict.fromkeys(args.ids)) or [
+        k for k, r in data.items() if r["kind"] == "video"
+    ]
+    check(keys, "未找到视频，请先 scan 视频所在目录")
+    for key in keys:
+        check(key in data and data[key]["kind"] == "video", f"{key} 不是已盘点的视频")
+    cfg = config.project(p)
+    lo, hi = cfg.get("shot_seconds", [4, 14])
+    seconds = min(12, max(2, min(hi, max(lo, 6))))
+    root = p / "cache/scenes"
+    folder = root / stamp()
+    sources, caches, scenes, picks, issues = {}, {}, [], [], []
+    log = "logs/scenes.jsonl"
+
+    def record(**details):
+        with (p / log).open("a", encoding="utf8") as out:
+            out.write(
+                json.dumps(
+                    {"run": folder.name, "at": stamp(), **details}, ensure_ascii=False
+                )
+                + "\n"
+            )
+
+    for pos, key in enumerate(keys, 1):
+        src = data[key]
+        params = [
+            1,  # Analysis format and scoring version.
+            key,
+            {name: val for name, val in src.items() if name != "path"},
+            args.threshold,
+            seconds,
+            cfg["fps"],
+        ]
+        cache = caches[key] = root / data_hash(params)
+        cache.mkdir(parents=True, exist_ok=True)
+        path = cache / "analysis.json"
+        record(id=key, video=pos, total=len(keys), cached=path.is_file())
+        try:
+            if path.is_file():
+                result = read(path)
+            else:
+                result = analyze(
+                    p, key, src, args.threshold, seconds, cfg["fps"], cache
+                )
+                check(
+                    signature(Path(src["path"])) == src["signature"],
+                    "视频已变化，请重新 scan",
+                )
+                write(path, result)
+        except (OSError, ValueError) as error:
+            record(id=key, error=str(error))
+            issues.append(f"{key} 分析失败")
+            continue
+        scenes.extend(result["scenes"])
+        picks.extend(result["picks"])
+        sources[key] = {
+            "name": Path(src["path"]).name,
+            "audio": src["audio"],
+            "sample": src["sample"],
+            "signature": src["signature"],
+        }
+        record(id=key, scenes=len(result["scenes"]))
+
+    check(scenes, f"没有可用的分镜，请检查视频及 FFmpeg，详见 {log}")
+    highlights = shortlist(picks, args.limit)
+    for item in highlights:
+        key = item["id"]
+        try:
+            item["preview"] = preview(p, caches[key], item, data[key])
+        except (OSError, ValueError) as error:
+            record(id=key, error=str(error))
+            issues.append(f"{key} 第 {item['scene']} 镜预览失败，请查原片")
+    check(catalog(p) == data, "分析时素材表发生变化，请重新运行 scenes")
+    report = {
+        "version": folder.name,
+        "sources": sources,
+        "scenes": scenes,
+        "highlights": highlights,
+        "warnings": issues,
+    }
+    write(folder / "scenes.json", report)
+    # Absolute paths belong only on the local review page, never in exported selections.
+    for key, src in sources.items():
+        path = Path(data[key]["path"])
+        src["uri"] = (
+            "../../../" + quote(path.relative_to(p).as_posix())
+            if path.is_relative_to(p)
+            else path.as_uri()
+        )
+    template = Path(__file__).with_name("scenes.html").read_text(encoding="utf8")
+    payload = json.dumps(report, ensure_ascii=False).replace("<", "\\u003c")
+    write(folder / "index.html", template.replace("__SCENES__", payload))
+    summary = {
+        "videos": len(sources),
+        "scenes": len(scenes),
+        "highlights": len(highlights),
+        "review": (folder / "index.html").relative_to(p).as_posix(),
+    }
+    if issues:
+        summary.update(warnings=len(issues), log=log)
+    record(**summary)
+    return summary

@@ -14,6 +14,12 @@
 
 之后直接说“把 B 机也加进来”“再看看另一首歌，别动已剪的版本”或“继续上次的剪辑”。Codex 根据当前任务调用 [film-cut](.agents/skills/film-cut/SKILL.md)，有取舍时再请你判断。
 
+## 先看值得停留的几秒
+
+> 把下午的素材自动分镜，挑六段让我听听现场声。别漏掉动作结束后安静下来的地方。
+
+[分镜选片](docs/scenes.md)在盘点后按需运行。先看带原声的推荐片段，再切回完整镜头核对上下文。可以导出保留标记交给 Codex。原片、场记和已审剪辑都保持原样。
+
 ## 换风格或只调一项
 
 [根配置](config.json) 提供观察式纪录片、散文电影、情绪蒙太奇和竖屏人物短片四套预设。每部片在工程内保存独立的 config.json。可以直接说“沿用散文电影的节奏，改成 3 分钟，横屏 16:9，其他不变”，未提及的设置保持不变。新片可套用完整预设，已有影片默认保留歌单、字幕、画幅与时长。
@@ -63,7 +69,7 @@
 |审核点|你能打开的东西|最重要的问题|
 |---|---|---|
 |brief 创作方向|brief.md|希望观众记住谁的哪一刻？|
-|select 素材筛选|edit/index.html、selects.md|有被错过的动作或不能用的画面吗？|
+|select 素材筛选|edit/index.html、分镜选片页、selects.md|有被错过的动作或不能用的画面吗？|
 |edit 结构|edit/story.md、timeline.json|镜头顺序改变了事情的真实含义吗？|
 |rough 原声版|renders/版本/review.html|不听配乐，哪里还想多停一会儿？|
 |screen 声画版|同目录的审片页、SRT、技术报告|音乐、字幕和包装是否抢走了人物？|
@@ -76,7 +82,7 @@
 |技能|负责|
 |---|---|
 |[film-cut](.agents/skills/film-cut/SKILL.md)|一句话起步、续剪、审片与回退|
-|[film-ingest](.agents/skills/film-ingest/SKILL.md)|盘点、抽帧、外接盘重连与场记|
+|[film-ingest](.agents/skills/film-ingest/SKILL.md)|盘点、自动分镜、精彩片段初筛、抽帧与重连|
 |[film-story](.agents/skills/film-story/SKILL.md)|拍摄建议、结构、分镜、选择理由|
 |[film-picture](.agents/skills/film-picture/SKILL.md)|主声音轨、机位切换、参考调色、转场与动态包装|
 |[film-dialogue](.agents/skills/film-dialogue/SKILL.md)|现场声、配音、逐词复核与字幕|

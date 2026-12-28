@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>分镜选片 · Film Cut</title>
+<style>
+*{box-sizing:border-box}body{background:#101413;color:#f6f1e6;margin:0;font:15px/1.6 system-ui,sans-serif}
+main{width:min(94%,1320px);margin:4vh auto}header,.bar,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #36413d;padding-bottom:16px;margin-bottom:24px}
+h1,h2{margin:0;font:normal 26px/1.4 serif;letter-spacing:.04em}h2{font-size:21px;overflow-wrap:anywhere}
+em{font:12px monospace;color:#efc58d;letter-spacing:.13em}small,p{font-size:14px;color:#aab8b3;overflow-wrap:anywhere}
+.layout{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(320px,1fr);gap:30px}
+video{display:block;width:100%;aspect-ratio:16/9;background:#050706;object-fit:contain;border-radius:6px}
+.bar{margin:16px 0;justify-content:space-between}time{font:14px/1.5 monospace;color:#efc58d}
+button,input{font:inherit;color:#d8ded8;cursor:pointer;border:1px solid #41514a;background:transparent;padding:8px 15px;border-radius:5px}
+button:hover:enabled,button:focus-visible{border-color:#f0c283}button:disabled{opacity:.45;cursor:default}
+button[aria-pressed=true]{color:#ffdaa5;background:#312b22;border-color:#997e5e}
+#keep{min-width:120px}#save{background:#efd0a2;color:#241c10}#save:disabled{background:transparent;color:inherit}
+.tabs{display:flex;gap:8px}.tabs button{flex:1;padding:9px 4px}input{margin:12px 0;width:100%;cursor:text}
+nav{max-height:61vh;overflow:auto}nav button{display:grid;grid-template-columns:32px minmax(0,1fr);text-align:left;gap:5px;width:100%;padding:14px 10px;border-color:transparent;border-bottom-color:#303735}
+nav b{font:14px/1.8 monospace;color:#b8cbc2;grid-row:span 2}nav span{overflow-wrap:anywhere}
+nav small{display:block;font-size:13px}nav time{font-size:13px}p{margin:10px 0}#message,#warnings{color:#f1b59d}
+footer{margin-top:18px;border-top:1px solid #36413d;padding-top:16px;justify-content:space-between}
+@media(max-width:790px){main{margin:2vh auto}.layout{grid-template-columns:100%;gap:10px}header{margin-bottom:12px}h1{font-size:22px}h2{font-size:18px}button{padding:7px 10px}.bar{margin:10px 0}nav{max-height:46vh}}
+</style>
+<main>
+<header><h1><em>FILM CUT　/　</em>分镜选片</h1><small id="summary"></small><button id="save" disabled>导出标记</button></header>
+<p id="warnings"></p>
+<div class="layout">
+<section>
+<video id="player" controls playsinline preload="metadata"></video>
+<div class="bar"><time id="range"></time><button id="keep" aria-pressed="false">＋ 标记保留</button></div>
+<h2 id="name"></h2>
+<p id="reason"></p><p id="message" role="status"></p>
+</section>
+<aside>
+<div class="tabs"><button id="best"></button><button id="all"></button></div>
+<input id="filter" type="search" placeholder="搜索文件、素材 ID 或推荐理由" aria-label="筛选镜头">
+<nav id="list" aria-label="镜头列表"></nav>
+</aside>
+</div>
+<footer><small>推荐片段用低清原声预览。全部镜头直接读取本机原片。</small><small>导出后交给 Codex 核对。标记不会改片或通过审核。</small></footer>
+</main>
+<script id="data" type="application/json">__SCENES__</script>
+<script>
+const $ = id => document.getElementById(id);
+const {sources, scenes, highlights, warnings, version} = JSON.parse($('data').textContent);
+const player = $('player'), kept = new Set();
+let items = highlights.length ? highlights : scenes, current = items[0], dirty = false;
+const end = r => r.out ?? r.in + r.dur;
+const span = r => r.in.toFixed(3) + ' – ' + end(r).toFixed(3) + ' s';
+$('summary').textContent = Object.keys(sources).length + ' 条视频　·　时间均为原片秒数';
+$('warnings').textContent = warnings.length ? warnings.join('　') + '，请查 logs/scenes.jsonl' : '';
+$('best').textContent = '推荐片段 ' + highlights.length;
+$('all').textContent = '全部镜头 ' + scenes.length;
+$('best').disabled = !highlights.length;
+if (!highlights.length) $('warnings').textContent += ' 暂无推荐，可直接从全部镜头中标记。';
+function redraw() {
+  $('best').setAttribute('aria-pressed', items === highlights);
+  $('all').setAttribute('aria-pressed', items === scenes);
+  $('keep').setAttribute('aria-pressed', kept.has(current));
+  $('keep').textContent = kept.has(current) ? '✓ 已标记' : '＋ 标记保留';
+  $('save').textContent = '导出标记 · ' + kept.size;
+  $('save').disabled = !kept.size;
+  const filter = $('filter').value.trim().toLowerCase(), list = $('list');
+  list.replaceChildren();
+  items.forEach((r, i) => {
+    const label = sources[r.id].name + ' · 第 ' + r.scene + ' 镜';
+    if (![label, r.id, r.why ?? ''].join(' ').toLowerCase().includes(filter)) return;
+    const button = document.createElement('button');
+    button.setAttribute('aria-pressed', current === r);
+    button.innerHTML = '<b></b><span></span><div><time></time><small></small></div>';
+    button.querySelector('b').textContent = kept.has(r) ? '✓' : String(i+1).padStart(2,'0');
+    button.querySelector('span').textContent = label;
+    button.querySelector('time').textContent = span(r);
+    button.querySelector('small').textContent = r.why ?? r.id;
+    button.onclick = () => show(r);
+    list.append(button);
+  });
+  if (!list.childElementCount) list.textContent = '没有匹配的镜头';
+}
+function show(r) {
+  current = r;
+  const src = sources[r.id];
+  player.pause();
+  $('message').textContent = '';
+  $('name').textContent = src.name + ' · 第 ' + r.scene + ' 镜';
+  $('range').textContent = span(r);
+  $('reason').textContent = r.id + '　' + (src.audio ? '' : '无音轨　') +
+    (r.why ? r.why + ' · 参考位置 ' + r.at.toFixed(3) + ' s' : '完整镜头，留意动作前后的停顿');
+  player.src = r.preview || src.uri + '#t=' + r.in + ',' + end(r);
+  redraw();
+}
+player.onerror = () => $('message').textContent = '浏览器无法播放。请用本机播放器按素材 ID 和源秒核对，或让 Codex 局部抽帧。';
+$('filter').oninput = redraw;
+for (const [id, rows] of [['best',highlights], ['all', scenes]]) {
+  $(id).onclick = () => {
+    if (items === rows) return;
+    items = rows;
+    $('filter').value = '';
+    show(items.find(r => r.id === current.id && r.scene === current.scene) || items[0]);
+    $('list').querySelector('[aria-pressed=true]').scrollIntoView({block:'nearest'});
+  };
+}
+$('keep').onclick = () => {
+  if (kept.has(current)) kept.delete(current); else kept.add(current);
+  dirty = true;
+  redraw();
+};
+$('save').onclick = () => {
+  const selections = [...kept].map(({id,scene,in:start,out,dur,why}) => ({
+    id, sample:sources[id].sample, scene, in:start, out:out ?? +(start+dur).toFixed(9), why
+  }));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({version,selections},null,2)], {type:'application/json'}));
+  a.download = version + '-selects.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  dirty = false;
+};
+window.onbeforeunload = e => { if (dirty && kept.size) { e.preventDefault(); e.returnValue = ''; } };
+show(current);
+</script>
+</html>
