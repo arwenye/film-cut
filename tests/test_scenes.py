@@ -1,6 +1,7 @@
 """Synthetic sources only. Cover source timing, scene-local suggestions and replay."""
 
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,7 +11,7 @@ from unittest.mock import patch
 from filmcut import scenes
 from filmcut.core import decision, digest, ff, init, probe, read, write
 from filmcut.edit import plan
-from filmcut.media import scan
+from filmcut.media import catalog, inspect_range, scan
 
 
 class Scenes(unittest.TestCase):
@@ -97,11 +98,17 @@ class Scenes(unittest.TestCase):
         self.assertFalse(result["warnings"])
         self.assertEqual(len(result["scenes"]), 2)
         events = result["highlights"][:2]
-        self.assertEqual(len(result["highlights"]), 3)
-        self.assertIn("留白", result["highlights"][-1]["why"])
-        self.assertNotIn("原声", result["highlights"][-1]["why"])
+        pauses = result["highlights"][2:]
+        self.assertEqual(len(pauses), 2)
+        self.assertTrue(all(r["still"] and "留白" in r["why"] for r in pauses))
+        self.assertEqual({r["id"] for r in pauses}, set(result["sources"]))
         a, b = sorted(events, key=lambda item: item["in"])
-        self.assertLessEqual(a["in"] + a["dur"], b["in"])
+        rest = next(r for r in pauses if r["id"] == a["id"])
+        self.assertGreaterEqual(rest["dur"], 2)
+        self.assertLessEqual(a["in"] + a["dur"], rest["in"])
+        self.assertLessEqual(rest["in"] + rest["dur"], b["in"])
+        limited = self.run_scenes(a["id"], limit=2)[1]["highlights"]
+        self.assertEqual([r["still"] for r in limited], [False, True])
         for pick, when in zip((a, b), (4.5, 16.5)):
             self.assertIn("原声", pick["why"])
             self.assertAlmostEqual(pick["at"], when, delta=1)
@@ -115,8 +122,83 @@ class Scenes(unittest.TestCase):
                 self.assertAlmostEqual(
                     float(stream["duration"]), pick["dur"], delta=0.002
                 )
-        self.assertEqual(len(self.run_scenes(limit=1)[1]["highlights"]), 1)
+        self.assertEqual(self.run_scenes(limit=1)[1]["highlights"], events[:1])
         self.assertEqual(len(self.run_scenes(a["id"], a["id"])[1]["sources"]), 1)
+
+    def test_copies_decode_once_but_both_remain_selectable(self):
+        first = self.video("A.mp4", "smptebars=s=160x90:d=4")
+        shutil.copyfile(first, first.with_name("B.mp4"))
+        scan(self.p, [], False)
+        a, b = catalog(self.p)
+        with patch("filmcut.scenes.measure", wraps=scenes.measure) as measure:
+            _, report = self.run_scenes(b, a)
+        self.assertEqual(measure.call_count, 1)
+        self.assertEqual([r["id"] for r in report["highlights"]], [b])
+        self.assertEqual([r["id"] for r in report["scenes"]], [b, a])
+        self.assertEqual(report["sources"][a]["duplicate_of"], b)
+        self.assertEqual(self.run_scenes(a)[1]["highlights"][0]["id"], a)
+
+    def test_sample_alone_never_hides_a_take(self):
+        # Identical padding at all three sample sites, different bytes in between.
+        src = self.video("A.mp4", "smptebars=s=160x90:d=2")
+        content = src.read_bytes()
+        self.assertLess(len(content), 65536)
+        for n, name in enumerate(("A.mp4", "B.mp4")):
+            src.with_name(name).write_bytes(
+                content.ljust(90000, b"\0") + bytes([n]) + bytes(220000)
+            )
+        scan(self.p, [], False)
+        self.assertEqual(len({r["sample"] for r in catalog(self.p).values()}), 1)
+        _, report = self.run_scenes()
+        self.assertEqual(len(report["highlights"]), 2)
+
+    def test_selected_sources_only_even_when_restoring_marks(self):
+        p = self.p
+        self.video("A.mp4", "smptebars=s=160x90:d=2")
+        b = self.video("B.mp4", "smptebars=s=90x160:d=2")
+        scan(p, [], False)
+        first, other = catalog(p)
+        _, report = self.run_scenes()
+        path = p / "marks.json"
+        write(
+            path,
+            {
+                "version": report["version"],
+                "selections": [
+                    {
+                        **report["scenes"][0],
+                        "sample": report["sources"][first]["sample"],
+                    }
+                ],
+            },
+        )
+        b.rename(b.with_suffix(".offline"))
+        with self.assertRaises(OSError):
+            catalog(p)  # Whole-project approval still checks all sources.
+        self.assertEqual(set(self.run_scenes(first)[1]["sources"]), {first})
+        self.assertIn("frames", inspect_range(p, first, 0, 1, 1))
+        args = SimpleNamespace(ids=[], marks=path, limit=12, threshold=22)
+        self.assertEqual(scenes.execute(p, args)["matched"], 1)
+        with self.assertRaises(OSError):
+            self.run_scenes(other)
+        (p / "raw/A.mp4").write_bytes(b"replaced")
+        with self.assertRaisesRegex(ValueError, "scan"):
+            scenes.execute(p, args)
+        with self.assertRaisesRegex(ValueError, "scan"):
+            self.run_scenes(first)
+
+    def test_fast_pan_never_becomes_a_pause(self):
+        self.video(
+            "运动.mp4",
+            "nullsrc=s=160x90:r=25:d=4,"
+            "geq=lum='if(lt(mod(X+4*N,32),16),60,180)':cb=128:cr=128",
+        )
+        scan(self.p, [], False)
+        _, report = self.run_scenes()
+        self.assertEqual(len(report["scenes"]), 1)
+        self.assertFalse(
+            any(r["still"] or "留白" in r["why"] for r in report["highlights"])
+        )
 
     def test_motion_to_stillness_and_shot_limits(self):
         p = self.p
@@ -134,6 +216,10 @@ class Scenes(unittest.TestCase):
         self.assertIn("由动转静", pick["why"])
         self.assertLess(abs(pick["at"] - 4), 0.6)
         self.assertEqual(pick["dur"], 3)
+        pause = report["highlights"][1]
+        self.assertTrue(pause["still"])
+        self.assertGreaterEqual(pause["in"], pick["in"] + pick["dur"])
+        self.assertLessEqual(pause["in"] + pause["dur"], 10)
         write(p / "edit/timeline.json", {"shots": [pick]})
         self.assertEqual(plan(p)[2], 3)
 

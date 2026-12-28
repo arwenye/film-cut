@@ -4,6 +4,7 @@ import json
 import math
 import re
 import tempfile
+from collections import Counter
 from itertools import groupby, pairwise
 from pathlib import Path
 from statistics import median
@@ -11,8 +12,8 @@ from typing import NamedTuple
 from urllib.parse import quote
 
 from . import config, delivery
-from .core import check, data_hash, ff, num, read, stamp, write
-from .media import catalog, signature
+from .core import check, data_hash, digest, ff, num, read, stamp, write
+from .media import verify_source
 
 
 def options(commands):
@@ -138,7 +139,8 @@ def cues(frames, audio, threshold):
     bins = []
     for k, group in groupby(frames, lambda f: int(f.time * 4)):
         rows = list(group)
-        motion = [r.delta for r in rows if r is not frames[0] and r.delta < threshold]
+        # A rejected cut can still be fast motion. Keep its delta in the median.
+        motion = [r.delta for r in rows if r is not frames[0]]
         bins.append((k, median(motion or [0]), median(r.contrast for r in rows)))
     for i, (k, move, contrast) in enumerate(bins):
         left, right = bins[max(0, i - 4) : i], bins[i + 1 : i + 5]
@@ -165,16 +167,13 @@ def cues(frames, audio, threshold):
         ):
             score += min(2, move / 3 + 0.5)
             why.append("画面变化集中")
+        still = not why and contrast >= 12 and max(move, prior, later) < 1
         if contrast >= 12:
             score += min(1, contrast / 100)
-            if not why:
-                why.append(
-                    "平稳画面，适合留白"
-                    if max(move, prior, later) < 1
-                    else "画面有层次，复看动作"
-                )
+            if not why and move < threshold:
+                why.append("平稳画面，适合留白" if still else "画面有层次，复看动作")
         if why:
-            yield score, k / 4 + 0.125, "、".join(why)
+            yield score, k / 4 + 0.125, "、".join(why), still
 
 
 def suggest(scene, frames, audio, threshold, seconds, fps):
@@ -187,32 +186,54 @@ def suggest(scene, frames, audio, threshold, seconds, fps):
     occupied = set()
 
     def priority(item):
-        score, at, _ = item
+        score, at, _, _ = item
         # Keep the onset of a sustained event. For steady shots prefer the middle.
         return -score, at if score > 1 else abs(at - (start + end) / 2)
 
-    for score, at, why in sorted(cues(frames, audio, threshold), key=priority):
-        if not start <= at < end:
-            continue
-        begin = max(start, min(at - dur / 2, end - dur))
-        # Only one fallback per take. Distinct events in long takes can both surface.
-        if score <= 1 and picks:
-            break
-        bins = range(math.floor(begin * 4), math.ceil((begin + dur) * 4))
-        if not occupied.isdisjoint(bins):
-            continue
-        occupied.update(bins)
+    def add(begin, duration, cue):
+        score, at, why, still = cue
         picks.append(
             {
                 "id": scene["id"],
                 "scene": scene["scene"],
                 "in": round(begin, 9),
                 "at": at,
-                "dur": dur,
+                "dur": duration,
                 "why": why,
                 "score": round(score, 3),
+                "still": still,
             }
         )
+
+    ranked = sorted(cues(frames, audio, threshold), key=priority)
+    steady = {}
+    for cue in ranked:
+        score, at, _, still = cue
+        if still:
+            steady[int(at * 4)] = cue
+        if score <= 1 or not start <= at < end:
+            continue
+        begin = max(start, min(at - dur / 2, end - dur))
+        bins = range(math.floor(begin * 4), math.ceil((begin + dur) * 4))
+        if occupied.isdisjoint(bins):
+            occupied.update(bins)
+            add(begin, dur, cue)
+
+    # Keep one continuous pause outside the event windows. Never label a whole
+    # moving clip as still on the strength of a single quiet quarter-second.
+    available = sorted(steady.keys() - occupied)
+    runs = groupby(enumerate(available), key=lambda pair: pair[1] - pair[0])
+    longest = max(([k for _, k in group] for _, group in runs), key=len, default=[])
+    if longest:
+        a, b = max(start, longest[0] / 4), min(end, (longest[-1] + 1) / 4)
+        span = min(dur, round(math.floor((b - a) * fps + 1e-7) / fps, 9))
+        if span >= min(dur, 2):
+            add((a + b - span) / 2, span, steady[longest[len(longest) // 2]])
+    if not picks:
+        for cue in ranked:
+            if not cue[3] and start <= cue[1] < end:
+                add(max(start, min(cue[1] - dur / 2, end - dur)), dur, cue)
+                break
     return picks
 
 
@@ -237,7 +258,13 @@ def shortlist(picks, limit):
         k = (item["id"], item["score"] > 1)
         (more if k in seen else first).append(item)
         seen.add(k)
-    return sorted(first + more, key=lambda r: r["score"] <= 1)[:limit]
+    ranked = sorted(first + more, key=lambda r: r["score"] <= 1)
+    chosen = ranked[:limit]
+    if limit >= 2 and not any(r["still"] for r in chosen):
+        pause = next((r for r in ranked[limit:] if r["still"]), None)
+        if pause:
+            chosen[-1] = pause
+    return chosen
 
 
 def preview(p, cache, pick, src, fps):
@@ -340,6 +367,8 @@ def check_marks(p, path, data):
             in ranges,
             f"第 {i} 条标记不在该版选片范围内",
         )
+    for key in {mark["id"] for mark in marks["selections"]}:
+        verify_source(key, data[key])
     return {
         "matched": len(marks["selections"]),
         "review": (base / "index.html").relative_to(p).as_posix(),
@@ -349,8 +378,9 @@ def check_marks(p, path, data):
 def execute(p, args):
     num(args.limit, 1, 100)
     num(args.threshold, 5, 80)
-    check((p / "edit/catalog.json").is_file(), "请先运行 scan 盘点视频")
-    data = catalog(p)
+    index = p / "edit/catalog.json"
+    check(index.is_file(), "请先运行 scan 盘点视频")
+    data = read(index)
     if args.marks:
         check(not args.ids, "核对标记时请省略素材 ID")
         return check_marks(p, args.marks, data)
@@ -360,6 +390,7 @@ def execute(p, args):
     check(keys, "未找到视频，请先 scan 视频所在目录")
     for key in keys:
         check(key in data and data[key]["kind"] == "video", f"{key} 不是已盘点的视频")
+        verify_source(key, data[key])
     cfg = config.project(p)
     lo, hi = cfg.get("shot_seconds", [4, 14])
     seconds = min(12, max(2, min(hi, max(lo, 6))))
@@ -377,10 +408,14 @@ def execute(p, args):
                 + "\n"
             )
 
+    # Only read full files for potential duplicates. A sample alone cannot prove identity.
+    samples = {k: (data[k]["signature"][0], data[k]["sample"]) for k in keys}
+    counts = Counter(samples.values())
+    originals = {}
     for pos, key in enumerate(keys, 1):
         src = data[key]
         params = [
-            1,  # Analysis format and scoring version.
+            2,  # Analysis format and scoring version.
             key,
             {name: val for name, val in src.items() if name != "path"},
             args.threshold,
@@ -392,16 +427,20 @@ def execute(p, args):
         path = cache / "analysis.json"
         record(id=key, video=pos, total=len(keys), cached=path.is_file())
         try:
-            if path.is_file():
+            sha = digest(Path(src["path"])) if counts[samples[key]] > 1 else None
+            original = originals.get(sha)
+            if original:
+                result = {
+                    "scenes": [{**scene, "id": key} for scene in original],
+                    "picks": [],
+                }
+            elif path.is_file():
                 result = read(path)
             else:
                 result = analyze(
                     p, key, src, args.threshold, seconds, cfg["fps"], cache
                 )
-                check(
-                    signature(Path(src["path"])) == src["signature"],
-                    "视频已变化，请重新 scan",
-                )
+                verify_source(key, src)
                 write(path, result)
         except (OSError, ValueError) as error:
             record(id=key, error=str(error))
@@ -415,6 +454,10 @@ def execute(p, args):
             "sample": src["sample"],
             "signature": src["signature"],
         }
+        if original:
+            sources[key]["duplicate_of"] = original[0]["id"]
+        elif sha:
+            originals[sha] = result["scenes"]
         record(id=key, scenes=len(result["scenes"]))
 
     check(scenes, f"没有可用的分镜，请检查视频及 FFmpeg，详见 {log}")
@@ -426,7 +469,10 @@ def execute(p, args):
         except (OSError, ValueError) as error:
             record(id=key, error=str(error))
             issues.append(f"{key} 第 {item['scene']} 镜预览失败，请查原片")
-    check(catalog(p) == data, "分析时素材表发生变化，请重新运行 scenes")
+    latest = read(index)
+    for key in sources:
+        check(latest.get(key) == data[key], "分析时素材表发生变化，请重新运行 scenes")
+        verify_source(key, data[key])
     report = {
         "version": folder.name,
         "sources": sources,
