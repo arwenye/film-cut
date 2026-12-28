@@ -84,7 +84,11 @@ def shortlist(p):
         {k: r for k, r in selected.items() if k not in catalog},
     )
     write(p / "edit/music-list.md", "\n\n".join(lines) + "\n")
-    print(f"{len(ordered)} 首候选，{len(unresolved)} 项待核实。见 edit/music-list.md")
+    return {
+        "tracks": len(ordered),
+        "unresolved": len(unresolved),
+        "list": "edit/music-list.md",
+    }
 
 
 def include_tracks(p, data, keys):

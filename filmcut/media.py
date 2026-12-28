@@ -129,7 +129,7 @@ def inspect_range(p, key, start, end, step):
         if t >= end:
             break
         frame(p, r["path"], folder / f"{key}-{t:010.3f}.jpg", t, 640)
-    print(folder)
+    return {"frames": folder.relative_to(p).as_posix()}
 
 
 def record(p, path):

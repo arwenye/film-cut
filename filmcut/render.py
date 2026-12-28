@@ -258,7 +258,18 @@ def render(p, stage):
     listing = []
     for i, shot in enumerate(tl["shots"]):
         name = f"{i:05}.mov"
-        print(f"{i + 1}/{len(tl['shots'])} · {shot['id']}", flush=True)
+        with (p / "logs/render.jsonl").open("a", encoding="utf8") as log:
+            log.write(
+                json.dumps(
+                    {
+                        "version": folder.name,
+                        "shot": i + 1,
+                        "total": len(tl["shots"]),
+                        "id": shot["id"],
+                    }
+                )
+                + "\n"
+            )
         segment(p, folder / name, shot, data, fps, w, h, final, cfg["framing"])
         listing.append(f"file '{name}'\nduration {round(fps * shot['dur']) / fps:.9f}")
     write(folder / "list.txt", "\n".join(listing) + "\n")
@@ -348,4 +359,7 @@ def render(p, stage):
     write(p / "state.json", s)
     for path in folder.glob("*.mov"):
         path.unlink()
-    print(folder / "review.html")
+    return {
+        "stage": stage,
+        "review": (folder / "review.html").relative_to(p).as_posix(),
+    }

@@ -100,6 +100,34 @@ class Workflow(unittest.TestCase):
         with self.assertRaises(ValueError):
             subtitles(s, 3)
 
+    def test_manual_sync_and_bounds(self):
+        p = self.p
+        ff(p, "-f", "lavfi", "-i", "color=green:s=160x90:d=2", p / "raw/a.mp4")
+        ff(p, "-f", "lavfi", "-i", "anoisesrc=d=3", p / "raw/b.wav")
+        scan(p, [], False)
+        video, audio = read(self.edit / "catalog.json")
+        shot = {
+            "id": video,
+            "in": 0.2,
+            "dur": 1,
+            "why": "test",
+            "audio_id": audio,
+            "sync": [0.8, 1.2],
+        }
+        path = self.edit / "timeline.json"
+        write(path, {"shots": [shot]})
+        self.assertEqual(plan(p)[0]["shots"][0]["audio_in"], 0.6)
+        self.assertNotIn("audio_in", read(path)["shots"][0])
+        for changes in (
+            {"audio_in": 1},
+            {"sync": [0.8, 0.1]},
+            {"sync": [1, 4]},
+            {"sync": [1]},
+        ):
+            write(path, {"shots": [{**shot, **changes}]})
+            with self.assertRaises(ValueError):
+                plan(p)
+
     def test_music_and_guard(self):
         from filmcut.music import music_notes
 

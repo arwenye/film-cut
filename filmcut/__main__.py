@@ -1,4 +1,5 @@
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -11,8 +12,13 @@ from .music import analyze
 from .render import render
 
 
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        raise ValueError(message)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Film Cut · 纪录片审片工作台")
+    parser = Parser(description="Film Cut · 纪录片审片工作台")
     parser.add_argument("project", type=Path, help="独立的影片工作目录")
     commands = parser.add_subparsers(dest="command", required=True)
     cmd = commands.add_parser("init", help="新建空项目")
@@ -21,7 +27,8 @@ def main():
     cmd = commands.add_parser("config", help="查看或更新本片配置")
     config.options(cmd, existing=True)
     cmd.add_argument("--dry-run", action="store_true", help="只查看效果，不保存")
-    commands.add_parser("status", help="检查进度与审批失效")
+    cmd = commands.add_parser("status", help="检查进度与审批失效")
+    cmd.add_argument("--notes", type=Path, help="核对意见版本和时间码，不修改剪辑")
     cmd = commands.add_parser("scan", help="追加素材目录，省略路径时刷新已登记目录")
     cmd.add_argument("roots", nargs="*")
     cmd.add_argument("--fast", action="store_true", help="跳过预览图")
@@ -63,39 +70,48 @@ def main():
     if a.command != "init":
         state(p)
     if a.command == "init":
-        init(p, a.idea, config.resolve(a))
-    elif a.command == "config":
-        configure(p, config.resolve(a, p), a.dry_run)
-    elif a.command == "scan":
-        scan(p, a.roots, not a.fast, replace=a.replace, dry_run=a.dry_run)
-    elif a.command == "status":
-        status(p)
-    elif a.command == "relink":
-        relink(p, a.old, a.new)
-    elif a.command == "inspect":
-        inspect_range(p, a.id, a.start, a.end, a.step)
-    elif a.command == "music-list":
-        shortlist(p)
-    elif a.command == "import-lyrics":
-        captions.import_lyrics(p, a.id, a.file, a.translation)
-    elif a.command == "beats":
-        analyze(p, a.id)
-    elif a.command == "check":
-        _, _, d, _, _ = plan(p, a.mix)
-        print(
-            f"{d:.3f} s · {config.describe(config.project(p))} · 见 edit/checks.md"
-            + (" 和 edit/music-review.md" if a.mix else "")
-        )
-    elif a.command == "transcribe":
-        transcribe(p, a.model, a.language)
-    elif a.command == "render":
-        render(p, a.stage)
-    else:
-        decision(p, a.stage, a.note, a.command == "reopen")
+        return init(p, a.idea, config.resolve(a))
+    if a.command == "config":
+        if len(sys.argv) == 3:
+            return config.project(p)
+        return configure(p, config.resolve(a, p), a.dry_run)
+    if a.command == "scan":
+        return scan(p, a.roots, not a.fast, replace=a.replace, dry_run=a.dry_run)
+    if a.command == "status":
+        return status(p, a.notes)
+    if a.command == "relink":
+        return relink(p, a.old, a.new)
+    if a.command == "inspect":
+        return inspect_range(p, a.id, a.start, a.end, a.step)
+    if a.command == "music-list":
+        return shortlist(p)
+    if a.command == "import-lyrics":
+        return captions.import_lyrics(p, a.id, a.file, a.translation)
+    if a.command == "beats":
+        return analyze(p, a.id)
+    if a.command == "check":
+        _, _, duration, cues, _ = plan(p, a.mix)
+        result = {"seconds": duration, "report": "edit/checks.md"}
+        if a.mix or cues:
+            result["music"] = "edit/music-review.md"
+        return result
+    if a.command == "transcribe":
+        return transcribe(p, a.model, a.language)
+    if a.command == "render":
+        return render(p, a.stage)
+    return decision(p, a.stage, a.note, a.command == "reopen")
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     try:
-        main()
-    except (ValueError, KeyError, OSError, TypeError, IndexError) as error:
+        print(
+            json.dumps(
+                main(), ensure_ascii=False, allow_nan=False, separators=(",", ":")
+            )
+        )
+    except KeyError as error:
+        sys.exit(f"缺少字段或素材 {error}，请核对剪辑单与当前素材表")
+    except (ValueError, OSError, TypeError, IndexError, RuntimeError) as error:
         sys.exit(f"未完成：{error}")

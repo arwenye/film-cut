@@ -1,5 +1,6 @@
 """Create a sandbox screening from generated test patterns only."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -69,6 +70,9 @@ def example(p):
 
 if __name__ == "__main__":
     try:
-        example(Path(sys.argv[1] if len(sys.argv) > 1 else "projects/demo").resolve())
+        folder = example(
+            Path(sys.argv[1] if len(sys.argv) > 1 else "projects/demo").resolve()
+        )
+        print(json.dumps({"review": str(folder / "review.html")}))
     except (OSError, ValueError) as error:
         sys.exit(str(error))

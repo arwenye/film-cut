@@ -84,14 +84,14 @@ def run(p, args, cwd=None):
         )
         log.write(
             json.dumps(
-                {"code": result.returncode, "stderr": result.stderr[-4000:]},
+                {"code": result.returncode, "stderr": result.stderr},
                 ensure_ascii=False,
             )
             + "\n"
         )
     check(
         not result.returncode,
-        f"{cmd[0]} 失败，见 logs/commands.jsonl\n{result.stderr[-950:]}",
+        f"{cmd[0]} 失败，见 logs/commands.jsonl\n{result.stderr.strip().splitlines()[-1][:200] if result.stderr.strip() else result.returncode}",
     )
     return result.stdout
 
@@ -182,8 +182,7 @@ def init(p, idea, cfg=None):
         "# 审片记录\n\n现场声、曲目授权与范围、对白可懂度、歌词冲突、字幕人名、肤色、隐私、交付规格：待核对\n",
     )
     write(p / "state.json", {"approvals": {}, "renders": {}, "config_required": True})
-    print(p)
-    print(config.describe(cfg))
+    return {"project": str(p), "stage": "brief"}
 
 
 def state(p):
@@ -191,20 +190,33 @@ def state(p):
     return read(p / "state.json")
 
 
+def differences(before, after, prefix=""):
+    result = {}
+    for key in sorted(before.keys() | after.keys()):
+        name = prefix + key
+        old, new = before.get(key), after.get(key)
+        if isinstance(old, dict) and isinstance(new, dict):
+            result.update(differences(old, new, name + "."))
+        elif key not in before or key not in after or old != new:
+            result[name] = new
+    return result
+
+
 def configure(p, cfg, dry_run=False):
     s = state(p)
     before = config.project(p)
+    result = {"changed": differences(before, cfg)}
+    if dry_run:
+        result["preview"] = True
     if cfg != before:
         config.validate(cfg)
-        changed = [k for k in cfg if cfg[k] != before.get(k)]
-        print("变更项 " + "、".join(changed))
         for stage in config.GROUPS:
             rec = s["approvals"].get(stage) or s["renders"].get(stage)
             legacy = bool(rec and rec.get("scope") != 2)
             if config.review_hash(before, stage, legacy=legacy) != config.review_hash(
                 cfg, stage, legacy=legacy
             ):
-                print(f"影响 {stage} 及后续审核")
+                result["review_from"] = stage
                 break
         if not dry_run:
             folder = p / "history" / stamp()
@@ -215,7 +227,7 @@ def configure(p, cfg, dry_run=False):
             if not s.get("config_required"):
                 s["config_required"] = True
                 write(p / "state.json", s)
-    print(json.dumps(cfg, ensure_ascii=False, indent=2))
+    return result
 
 
 LIBRARY = "edit/music-library.json"
@@ -331,34 +343,100 @@ def invalidate(s, stage):
     s["renders"].pop("final", None)
 
 
-def status(p):
+def check_feedback(p, path, result, item):
+    data = read(path.expanduser())
+    check(
+        isinstance(data, dict)
+        and isinstance(data.get("version"), str)
+        and isinstance(data.get("notes"), list),
+        "需要审片页导出的版本和意见列表",
+    )
+    count = len(data["notes"])
+    if not result.get("version") or data["version"] != result["version"]:
+        return {
+            "count": count,
+            "matches": False,
+            "action": "先按旧版镜头和声音重新定位",
+        }
+    probe_file = (p / item["file"]).with_name("probe.json")
+    duration = float(read(probe_file)["format"]["duration"])
+    for i, n in enumerate(data["notes"], 1):
+        check(
+            isinstance(n, dict)
+            and isinstance(n.get("text"), str)
+            and n["text"].strip(),
+            f"第 {i} 条意见缺少内容",
+        )
+        num(n.get("at"), 0, duration + 0.001)
+        check(
+            type(n.get("withMusic", False)) is bool
+            and (not n.get("withMusic") or item.get("audition")),
+            f"第 {i} 条意见的配乐标记与样片不符",
+        )
+    return {"count": count, "matches": True}
+
+
+def status(p, notes=None):
     s = state(p)
-    now = current(p, s)
-    pending = False
+    now, changed = progress(p, s)
+    past = list(STAGES)[: list(STAGES).index(now)] if now != "final" else list(STAGES)
+    result = {"stage": now, "state": "export" if now == "final" else "prepare"}
+    if past:
+        result["last_approved"] = past[-1]
+    item = s["renders"].get(now)
+    if item and not changed:
+        movie = p / item["file"]
+        if now == "final":
+            valid = movie.is_file() and digest(movie) == item["files"]["film.mp4"]
+        else:
+            actual = files(p, s, now, legacy=item.get("scope") != 2)
+            valid = actual == item["files"]
+            if actual and not valid:
+                changed = sorted(differences(item["files"], actual))
+        if valid:
+            page = movie.with_name("review.html")
+            result.update(
+                state="verify" if now == "final" else "review",
+                version=movie.parent.name,
+                review=(page if page.is_file() else movie).relative_to(p).as_posix(),
+            )
+        elif not changed:
+            changed = [
+                item["file"]
+                if not movie.is_file() or now == "final"
+                else "样片或输入文件"
+            ]
+    if changed:
+        result.update(state="stale", changed=changed[:3], details="status.md")
+    if notes:
+        result["feedback"] = check_feedback(p, notes, result, item)
+    labels = {
+        "prepare": "待准备",
+        "review": "样片待审",
+        "stale": "原版本已过期",
+        "export": "待导出",
+        "verify": "成片待通看",
+    }
+    title = TITLES.get(now, "高清交付")
     lines = [
         "# 审片台",
-        f"\n当前阶段 **{now}**\n",
+        f"## {title} · {labels[result['state']]}",
         config.describe(config.project(p)),
         "",
     ]
+    if "review" in result:
+        lines.append(f"[打开当前版本 {result['version']}]({result['review']})")
+    if changed:
+        lines.append("请从本阶段复核。变更涉及 " + "、".join(changed))
     for stage in STAGES:
-        pending |= now == stage
         rec = s["approvals"].get(stage)
-        mark = "待处理" if pending else "通过"
-        if pending and rec:
-            mark = "已过期"
+        mark = "通过" if stage in past else "已过期" if rec else "待处理"
         lines.append(
-            f"- {stage} · {TITLES[stage]} · {mark}"
-            + (f" · {rec['note']}" if rec else "")
+            f"- {TITLES[stage]} · {mark}" + (f" · {rec['note']}" if rec else "")
         )
-    for name, item in s["renders"].items():
-        page = Path(item["file"]).with_name("review.html").as_posix()
-        lines.append(
-            f"- 最近输出 {name} [审片页]({page}) · [视频]({item['file']})（有效性以审核状态为准）"
-        )
-    lines.append("\n通过全片审看后才考虑发布。程序不会代发。")
-    write(p / "status.md", "\n".join(lines) + "\n")
-    print("\n".join(lines))
+    lines.append("旧版保留在 renders/，通看成片后由导演决定是否发布。")
+    write(p / "status.md", "\n\n".join(lines) + "\n")
+    return result
 
 
 def render_matches(p, s, stage, snapshot):
@@ -417,4 +495,4 @@ def decision(p, stage, note, undo=False):
         {"stage": stage, "undo": undo, "note": note, "state": s},
     )
     write(p / "state.json", s)
-    status(p)
+    return status(p)

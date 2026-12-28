@@ -25,7 +25,7 @@ def analyze(p, key):
             "beats": beats,
         },
     )
-    print(out)
+    return {"beats": out.relative_to(p).as_posix()}
 
 
 def conflicts(a, b, ranges):

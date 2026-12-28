@@ -381,4 +381,4 @@ def import_lyrics(p, key, source, translation=False):
         backup.mkdir(parents=True)
         shutil.copyfile(dest, backup / dest.name)
     write(dest, format_srt(events))
-    print(dest)
+    return {"lyrics": dest.relative_to(p).as_posix()}

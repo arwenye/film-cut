@@ -47,6 +47,19 @@ def plan(p, finish=False, cfg=None):
         )
         check(shot["why"].strip(), "每个镜头需要入选理由")
         num(shot.get("db", 0), -96, 12)
+        if "sync" in shot:
+            points = shot["sync"]
+            check(
+                "audio_id" in shot
+                and "audio_in" not in shot
+                and isinstance(points, list)
+                and len(points) == 2,
+                "sync 需要 audio_id 和 [画面同步秒, 主声同步秒]，与 audio_in 二选一",
+            )
+            picture = num(points[0], 0, r["duration"])
+            sound = num(points[1], 0, data[shot["audio_id"]]["duration"])
+            # Resolve on the in-memory timeline only. No drift correction.
+            shot["audio_in"] = round(shot["in"] + sound - picture, 9)
         if "audio_id" in shot:
             audio = data[shot["audio_id"]]
             check(
@@ -164,4 +177,4 @@ def transcribe(p, model, language):
             "False",
         ],
     )
-    print(f"请校对 {out} 中的 SRT 和逐词 JSON，确认后写入 edit/subtitles.srt")
+    return {"transcript": out.relative_to(p).as_posix()}
