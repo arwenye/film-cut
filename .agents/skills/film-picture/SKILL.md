@@ -1,6 +1,6 @@
 ---
 name: film-picture
-description: 核对机位同步、衔接与构图，按电影截图或参考视频统一机位和试色。
+description: 核对机位、构图，按参考画面试色，拆解、试剪或收藏转场。
 ---
 
 按任务查 docs/timeline.md。先看动作、视线与画幅，单镜头可覆盖 framing。保护主声连续性，确认黑场与声桥有叙事动机。
@@ -9,4 +9,8 @@ description: 核对机位同步、衔接与构图，按电影截图或参考视�
 
 调色查 docs/color.md。只看参考用 color analyze，已有镜头直接 color preview。按同场光线和设备分组，可信机位排第一。缺标签视频须经人工核实 SDR 才加 --confirm-sdr。Log、HDR 或广色域先做专业输入转换。
 
-结合可见画面解释偏色可能来自什么，指出一处值得保留的光线。给导演同帧对照，明确选定试色编号和版本后才 apply 或 restore。变更后复核 edit。
+结合可见画面解释偏色可能来自什么，给导演同帧对照。
+
+转场查 docs/transitions.md。定位相邻镜头。参考视频用 transition study 看连续帧，区分运镜、遮挡与后期效果。用本片素材 preview，说明新增画面与被替换的声音。收藏用 save，只存参数。
+
+明确选定预览与操作后才采纳、恢复或收藏。剪辑单变更后复核 edit。

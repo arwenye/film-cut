@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from . import captions, config, grading
+from . import captions, config, grading, joins
 from .core import (
     STAGES,
     check,
@@ -68,32 +68,63 @@ def picture_filters(folder, shot, source, fps, width, height, framing, rec709=Fa
     ]
 
 
-def segment(p, dst, shot, data, fps, width, height, final, framing, rec709=False):
-    source = data[shot["id"]]
+def segment(
+    p,
+    dst,
+    shot,
+    data,
+    fps,
+    width,
+    height,
+    final,
+    framing,
+    rec709=False,
+    prev=None,
+    nxt=None,
+):
     n = round(fps * shot["dur"])
     d = n / fps
-    args = ["-ss", shot["in"], "-t", d, "-i", source["path"]]
-    if "audio_id" in shot:
-        args += ["-ss", shot["audio_in"], "-t", d, "-i", data[shot["audio_id"]]["path"]]
-        amap = "1:a:0"
-    elif source["audio"]:
-        amap = "0:a:0"
+
+    def filters(part, source):
+        return picture_filters(
+            dst.parent, part, source, fps, width, height, framing, rec709
+        )
+
+    joined = (prev and "transition" in prev) or (nxt and "transition" in shot)
+    if joined:
+        args = joins.graph(shot, prev, nxt, data, fps, filters)
     else:
-        args += ["-f", "lavfi", "-t", d, "-i", "anullsrc=r=48000:cl=stereo"]
-        amap = "1:a:0"
-    vf = picture_filters(dst.parent, shot, source, fps, width, height, framing, rec709)
-    af = f"aresample=48000,asetpts=PTS-STARTPTS,volume={shot.get('db', 0)}dB,apad,atrim=end_sample={round(48000 * d)}"
+        source = data[shot["id"]]
+        args = ["-ss", shot["in"], "-t", d, "-i", source["path"]]
+        if "audio_id" in shot:
+            args += [
+                "-ss",
+                shot["audio_in"],
+                "-t",
+                d,
+                "-i",
+                data[shot["audio_id"]]["path"],
+            ]
+            amap = "1:a:0"
+        elif source["audio"]:
+            amap = "0:a:0"
+        else:
+            args += ["-f", "lavfi", "-t", d, "-i", "anullsrc=r=48000:cl=stereo"]
+            amap = "1:a:0"
+        af = f"aresample=48000,asetpts=PTS-STARTPTS,volume={shot.get('db', 0)}dB,apad,atrim=end_sample={round(48000 * d)}"
+        args += [
+            "-map",
+            "0:V:0",
+            "-map",
+            amap,
+            "-vf",
+            ",".join(filters(shot, source)),
+            "-af",
+            af,
+        ]
     ff(
         p,
         *args,
-        "-map",
-        "0:V:0",
-        "-map",
-        amap,
-        "-vf",
-        ",".join(vf),
-        "-af",
-        af,
         "-c:v",
         "libx264",
         *(grading.SIGNAL_709 if rec709 else []),
@@ -114,7 +145,12 @@ def segment(p, dst, shot, data, fps, width, height, final, framing, rec709=False
         dst.name,
         cwd=dst.parent,
     )
-    stream = probe(p, dst)["streams"][0]
+    stream, audio = probe(p, dst)["streams"][:2]
+    if joined:
+        check(
+            abs(float(audio["duration"]) - d) <= 0.00005,
+            "实际声音余量不足，请缩短声音转场",
+        )
     check(
         int(stream.get("nb_frames", 0)) == n,
         f"{dst.name} 实际帧数不足，请检查入出点或可变帧率",
@@ -302,7 +338,20 @@ def render(p, stage):
                 )
                 + "\n"
             )
-        segment(p, folder / name, shot, data, fps, w, h, final, cfg["framing"], rec709)
+        segment(
+            p,
+            folder / name,
+            shot,
+            data,
+            fps,
+            w,
+            h,
+            final,
+            cfg["framing"],
+            rec709,
+            tl["shots"][i - 1] if i else None,
+            tl["shots"][i + 1] if i + 1 < len(tl["shots"]) else None,
+        )
         listing.append(f"file '{name}'\nduration {round(fps * shot['dur']) / fps:.9f}")
     write(folder / "list.txt", "\n".join(listing) + "\n")
     ff(

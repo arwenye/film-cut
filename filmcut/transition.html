@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Film Cut · 转场对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--gold:#efc28c;--line:#36413e}
+body{background:#111515;color:#edeae4;font:15px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif;margin:0}
+main{width:min(94%,1050px);margin:22px auto}
+header,footer,.bar,.times{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--line);padding-bottom:15px}
+h1{font:italic 31px Georgia,serif;margin:0}
+small,footer,p{font-size:13px;color:#abb6b4}
+#title,output,strong{color:var(--gold);font-variant-numeric:tabular-nums}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0 12px}
+button{background:#1d2624;font:inherit;color:inherit;padding:8px 16px;border:1px solid #42504e;border-radius:7px;cursor:pointer}
+button:hover{border-color:var(--gold)}
+nav button{display:flex;align-items:center;gap:12px;justify-content:center;flex-wrap:wrap}
+button[aria-pressed=true]{color:#121815;background:var(--gold);border-color:var(--gold)}
+button[aria-pressed=true] small{color:#493927}
+figure{margin:0;background:black;border-radius:6px;overflow:hidden}
+video{display:block;width:100%;max-height:54vh;object-fit:contain}
+video[hidden]{display:none}
+.track{position:relative;margin:18px 7px 7px}
+input{width:100%;display:block;accent-color:var(--gold);margin:0}
+#mark{height:25px;width:2px;position:absolute;top:-4px;background:#eae8d9;pointer-events:none}
+.times{margin-bottom:13px}.bar{justify-content:flex-start;gap:8px}.bar output{margin-left:auto}
+footer{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+@media(max-width:600px){main{margin:14px auto}h1{font-size:27px}nav button{flex-direction:column;gap:2px}button{font-size:13px;padding:6px 9px}.bar output{font-size:13px}.bar{gap:6px}nav{gap:6px}}
+</style>
+<main>
+<header><h1>Film Cut <small>　转场对照</small></h1><span id="title"></span></header>
+<nav aria-label="切换版本"><button aria-pressed="false">1　当前版<small></small></button><button aria-pressed="true">2　建议版<small></small></button></nav>
+<figure>
+<video hidden playsinline preload="auto" src="before.mp4" aria-label="当前版"></video>
+<video playsinline preload="auto" src="after.mp4" aria-label="建议版"></video>
+</figure>
+<div class="track"><input type="range" min="0" value="0" step=".001" aria-label="时间"><span id="mark"></span></div>
+<div class="times"><small id="left"></small><small>白线为原切点</small><small id="right"></small></div>
+<div class="bar"><button id="play">播放</button><button id="again">重看接点</button><button id="last" aria-label="上一帧">−1 帧</button><button id="next" aria-label="下一帧">+1 帧</button><output></output></div>
+<p id="tip">按 1、2 切换，保留播放位置。短片只含镜头画面和主声，另铺的音轨、配乐与字幕请在全片复核。</p>
+<footer><span>预览不修改剪辑单。可以告诉 Codex 采纳、调整或收藏这版。</span><span id="id"></span></footer>
+</main>
+<script>
+const data=__TRIAL__, $=s=>document.querySelector(s), videos=[...document.querySelectorAll('video')], buttons=[...document.querySelectorAll('nav button')], seek=$('input');
+let active=videos[1];
+$('#title').textContent='接点 '+data.index+'　·　全片 '+data.time.toFixed(3)+' 秒';
+$('#left').textContent='镜头 '+data.index;$('#right').textContent='镜头 '+(data.index+1);$('#id').textContent=data.id;
+function sync(){
+ if(!Number.isFinite(active.duration))return;
+ seek.max=active.duration;seek.value=active.currentTime;
+ const frac=data.cut/active.duration;
+ $('#mark').style.left='calc('+(100*frac)+'% + '+(8-16*frac)+'px)';
+ $('output').textContent=(active.currentTime-data.cut>=0?'+':'')+(active.currentTime-data.cut).toFixed(3)+' s';
+ $('#play').textContent=active.paused?'播放':'暂停';
+}
+function play(){active.play().catch(()=>sync())}
+function swap(i){
+ if(active===videos[i])return;
+ const t=active.currentTime,resume=!active.paused;
+ active.pause();active.hidden=true;
+ active=videos[i];active.hidden=false;active.currentTime=t;
+ buttons.forEach((b,k)=>b.setAttribute('aria-pressed',k===i));sync();if(resume)play();
+}
+videos.forEach((v,i)=>{
+ v.loop=true;v.onplay=v.onpause=v.ontimeupdate=v.onloadedmetadata=sync;
+ v.onerror=()=>$('#tip').textContent='请保留完整预览目录，用支持 H.264 的浏览器打开。';
+ buttons[i].querySelector('small').textContent=data.labels[i];buttons[i].onclick=()=>swap(i);
+});
+function go(t){active.pause();active.currentTime=Math.max(0,Math.min(t,active.duration-0.001));sync()}
+$('#play').onclick=()=>active.paused?play():active.pause();
+$('#again').onclick=()=>{go(data.cut-1.5);play()};
+$('#last').onclick=()=>go((Math.round(active.currentTime*data.fps)-1)/data.fps);
+$('#next').onclick=()=>go((Math.round(active.currentTime*data.fps)+1)/data.fps);
+seek.oninput=()=>go(Number(seek.value));
+document.addEventListener('keydown',e=>{if(e.key==='1'||e.key==='2')swap(Number(e.key)-1)});
+sync();
+</script></html>

@@ -1,7 +1,7 @@
 import importlib.util
 import sys
 
-from . import captions, config, grading
+from . import captions, config, grading, joins
 from .core import check, num, read, run, stamp, state, write
 from .library import include_tracks
 from .media import catalog
@@ -20,10 +20,10 @@ def region(data, item, kind):
     return r
 
 
-def plan(p, finish=False, cfg=None):
+def plan(p, finish=False, cfg=None, *, trial=None):
     cfg = config.project(p) if cfg is None else cfg
     data = catalog(p)
-    tl = read(p / "edit/timeline.json")
+    tl = read(p / "edit/timeline.json") if trial is None else trial
     if "preset" in cfg and "fps" in tl:
         check(
             tl["fps"] == cfg["fps"],
@@ -120,6 +120,9 @@ def plan(p, finish=False, cfg=None):
         check(c["role"] in ("vo", "sfx", "ambience"), "声音类型应为 vo/sfx/ambience")
         if c["role"] == "vo":
             protect.append((c["at"], c["at"] + c["dur"]))
+    notes.extend(joins.inspect(tl["shots"], data, fps, protect))
+    if trial is not None:
+        return tl, data, total, [], protect
     cues = []
     music_first = cfg.get("music_priority") == "bgm_first"
     if music_first or finish:
