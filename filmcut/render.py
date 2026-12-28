@@ -10,11 +10,11 @@ from .core import (
     digest,
     ff,
     files,
+    input_hashes,
     invalidate,
     probe,
     require,
     run,
-    stage_inputs,
     stamp,
     state,
     write,
@@ -241,12 +241,13 @@ def render(p, stage):
     cfg = config.project(p)
 
     def inputs():
-        return {
-            name: digest(p / name)
-            for st in STAGES
-            if finish or st != "screen"
-            for name in stage_inputs(p, st, cfg)
-        }
+        result = {}
+        for st in STAGES:
+            if finish or st != "screen":
+                hashes = input_hashes(p, st, cfg)
+                check(hashes is not None, f"缺少 {st} 审核输入，请核对工程")
+                result.update(hashes)
+        return result
 
     snapshot = inputs()
     tl, data, d, cues, protect = plan(p, finish, cfg)
@@ -312,6 +313,7 @@ def render(p, stage):
     if "preset" in cfg:
         write(folder / "config.json", cfg)
     item = {
+        "scope": 2,
         "settings": cfg,
         "file": str((folder / "film.mp4").relative_to(p)),
         "inputs": snapshot,

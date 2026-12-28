@@ -19,12 +19,18 @@ def main():
     cmd.add_argument("--idea", default="")
     config.options(cmd)
     cmd = commands.add_parser("config", help="查看或更新本片配置")
-    config.options(cmd)
+    config.options(cmd, existing=True)
     cmd.add_argument("--dry-run", action="store_true", help="只查看效果，不保存")
     commands.add_parser("status", help="检查进度与审批失效")
-    cmd = commands.add_parser("scan", help="重建完整素材目录")
+    cmd = commands.add_parser("scan", help="追加素材目录，省略路径时刷新已登记目录")
     cmd.add_argument("roots", nargs="*")
     cmd.add_argument("--fast", action="store_true", help="跳过预览图")
+    cmd.add_argument(
+        "--replace",
+        action="store_true",
+        help="明确替换扫描范围，先配合 --dry-run 核对移除项",
+    )
+    cmd.add_argument("--dry-run", action="store_true", help="仅预览索引范围变化")
     cmd = commands.add_parser("relink", help="外接硬盘换路径后保持 ID 并重连")
     cmd.add_argument("old")
     cmd.add_argument("new")
@@ -61,7 +67,7 @@ def main():
     elif a.command == "config":
         configure(p, config.resolve(a, p), a.dry_run)
     elif a.command == "scan":
-        scan(p, a.roots, not a.fast)
+        scan(p, a.roots, not a.fast, replace=a.replace, dry_run=a.dry_run)
     elif a.command == "status":
         status(p)
     elif a.command == "relink":

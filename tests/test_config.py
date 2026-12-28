@@ -86,13 +86,42 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(
             read(next((self.p / "history").glob("*/config-before.json"))), c
         )
-        self.cli("config", "--preset", "essay")
+        self.cli("config", "--full-preset", "essay")
         self.assertEqual(config.project(self.p), config.template("essay"))
         self.cli("config", "--config", "examples/quiet.json")
         self.assertEqual(
             config.project(self.p),
             {**config.template("essay"), **read(Path("examples/quiet.json"))},
         )
+
+    def test_personal_settings_survive_new_style(self):
+        self.cli(
+            "init",
+            "--config",
+            "examples/music-first.json",
+            "--track",
+            "A",
+            "--duration",
+            "75",
+            "--aspect",
+            "9:16",
+        )
+        before = config.project(self.p)
+        self.cli("config", "--preset", "essay")
+        after = config.project(self.p)
+        self.assertEqual(after["style"], config.template("essay")["style"])
+        for k in (
+            *config.EXTENSIONS,
+            "target_seconds",
+            "aspect_ratio",
+            "duck_db",
+            "fps",
+        ):
+            self.assertEqual(before[k], after[k])
+        self.cli("config", "--full-preset", "essay", "--dry-run")
+        self.assertEqual(after, config.project(self.p))
+        self.cli("config", "--full-preset", "essay")
+        self.assertEqual(config.project(self.p), config.template("essay"))
 
     def test_reject_invalid_before_writing(self):
         custom = self.root / "bad.json"

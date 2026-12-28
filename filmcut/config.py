@@ -166,7 +166,7 @@ def project(p):
     return {**LEGACY, "fps": fps}
 
 
-def review_hash(cfg, stage):
+def review_hash(cfg, stage, *, legacy=False):
     if stage not in GROUPS or "preset" not in cfg:
         return None
     # Keep historical receipts valid when the new options retain their legacy behavior.
@@ -175,7 +175,13 @@ def review_hash(cfg, stage):
         for k in GROUPS[stage]
         if k not in EXTENSIONS or cfg[k] != EXTENSIONS[k]
     }
-    if cfg["music_priority"] == "bgm_first" and stage == "edit":
+    if not legacy:
+        # Search preferences do not change an approved cut. Used cues and their
+        # actual source records are checked separately in core.input_hashes.
+        subset.pop("music_sources", None)
+        if cfg["lyrics_mode"] not in ("bilingual", "translation"):
+            subset.pop("translation_language", None)
+    elif cfg["music_priority"] == "bgm_first" and stage == "edit":
         subset["music_sources"] = cfg["music_sources"]
     return hashlib.sha256(json.dumps(subset, sort_keys=True).encode()).hexdigest()
 
@@ -213,8 +219,17 @@ def seconds(text):
     return int(n) if n.is_integer() else n
 
 
-def options(cmd):
-    cmd.add_argument("--preset", help="重新套用根配置中的完整预设")
+def options(cmd, *, existing=False):
+    group = cmd.add_mutually_exclusive_group()
+    group.add_argument(
+        "--preset",
+        help="沿用本片个人设置，只换创作风格" if existing else "新建时套用完整预设",
+    )
+    if existing:
+        group.add_argument(
+            "--full-preset",
+            help="整套重置，包括本片歌单、字幕和画幅。先用 --dry-run 预览",
+        )
     cmd.add_argument("--config", type=Path, help="以 JSON 文件覆盖部分参数")
     cmd.add_argument(
         "--duration",
@@ -270,14 +285,22 @@ def resolve(args, p=None):
     }
     if sources:
         flags["music_sources"] = sources
-    if p is not None and not (args.config or args.preset is not None or flags):
+    full = getattr(args, "full_preset", None)
+    if p is not None and not (
+        args.config or args.preset is not None or full is not None or flags
+    ):
         return project(p)
-    if p is None or args.preset is not None or not (p / "config.json").exists():
+    if p is None:
         base = template(args.preset if args.preset is not None else preset)
-        if p is not None and args.preset is None and preset is None:
-            base["fps"] = load(p / "edit/timeline.json")["fps"]
+    elif full is not None:
+        base = template(full)
     else:
         base = project(p)
+        if "preset" not in base:
+            base = {**template(preset), **base}
+        if args.preset is not None:
+            style = template(args.preset)
+            base.update({k: style[k] for k in ("preset", *TEXT, "shot_seconds")})
     if preset is not None and args.preset is None and preset != base["preset"]:
         raise ValueError("切换预设请使用 --preset。局部调整文件中请省略 preset")
     return validate(merge(merge(base, overrides), flags))

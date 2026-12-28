@@ -4,7 +4,7 @@ import hashlib
 from pathlib import Path
 
 from .config import project
-from .core import check, read, write
+from .core import check, read, used_library, write
 from .media import AUDIO, record, signature
 
 
@@ -76,9 +76,12 @@ def shortlist(p):
             f"- {'优先' if key in ranked else '候选'} · {key} · {r['duration']:.2f} s · {r['path']}"
         )
     lines.extend("- 待核实 · " + x for x in unresolved)
+    # A new search directory should not silently detach a song already in use.
+    selected = used_library(p, read(p / "edit/music.json")["cues"])
+    selected.update({k: choices[k] for k in ordered if k not in catalog})
     write(
         p / "edit/music-library.json",
-        {k: choices[k] for k in ordered if k not in catalog},
+        {k: r for k, r in selected.items() if k not in catalog},
     )
     write(p / "edit/music-list.md", "\n\n".join(lines) + "\n")
     print(f"{len(ordered)} 首候选，{len(unresolved)} 项待核实。见 edit/music-list.md")

@@ -42,6 +42,55 @@ class Workflow(unittest.TestCase):
         relink(self.p, r"E:\相机", self.p / "raw")
         self.assertEqual(read(idx)["a"]["path"], str(path))
 
+    def test_add_refresh_preview_replace_and_relink(self):
+        p = self.p
+        a, b, new = (p.parent / x for x in ("A", "B", "new"))
+        for folder in (a, b):
+            folder.mkdir()
+            ff(p, "-f", "lavfi", "-i", "color=navy:s=160x90:d=1", folder / "same.mp4")
+        index = self.edit / "catalog.json"
+        scan(p, [a], False)
+        key = next(iter(read(index)))
+        scan(p, [b], False)
+        before = read(index)
+        self.assertEqual(len(before), 2)
+        scan(p, [], False)
+        self.assertEqual(before, read(index))
+        a.rename(new)
+        with self.assertRaisesRegex(ValueError, "重连"):
+            scan(p, [b], False)
+        self.assertEqual(before, read(index))
+        relink(p, str(a), str(new))
+        scan(p, [], False)
+        self.assertEqual(read(index)[key]["path"], str(new / "same.mp4"))
+        result = scan(p, [b], False, replace=True, dry_run=True)
+        self.assertEqual(result["removed"], 1)
+        self.assertEqual(len(read(index)), 2)
+        scan(p, [b], False, replace=True)
+        self.assertNotIn(key, read(index))
+        self.assertTrue((new / "same.mp4").exists())
+
+    def test_legacy_scan_never_invents_roots(self):
+        p = self.p
+        root = p.parent / "盘"
+        root.mkdir()
+        src = root / "a.mp4"
+        ff(p, "-f", "lavfi", "-i", "color=blue:s=160x90:d=1", src)
+        scan(p, [root], False)
+        saved = state(p)
+        saved.pop("scan_roots")
+        write(p / "state.json", saved)
+        for roots in ([], [p / "raw"]):
+            with self.assertRaises(ValueError):
+                scan(p, roots, False)
+        before = read(self.edit / "catalog.json")
+        scan(p, [root], False)
+        self.assertEqual(before, read(self.edit / "catalog.json"))
+        src.write_bytes(b"broken")
+        with self.assertRaises(ValueError):
+            scan(p, [], False)
+        self.assertEqual(before, read(self.edit / "catalog.json"))
+
     def test_bad_subs(self):
         s = self.edit / "subtitles.srt"
         write(
@@ -104,7 +153,7 @@ class Workflow(unittest.TestCase):
                 p / "raw" / cam / "同名.mp4",
             )
         ff(p, "-f", "lavfi", "-i", "anoisesrc=amplitude=0.03:d=4", p / "music/test.wav")
-        scan(p, [])
+        scan(p, [p / "raw", p / "music"])
         self.assertEqual(len(list((p / "cache/stills").glob("*.jpg"))), 6)
         audio, a, b = list(read(self.edit / "catalog.json"))
         self.assertNotEqual(a, b)

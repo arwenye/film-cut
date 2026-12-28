@@ -8,7 +8,17 @@ from unittest.mock import patch
 
 from filmcut import captions, config
 from filmcut.__main__ import main
-from filmcut.core import current, decision, ff, init, read, state, write
+from filmcut.core import (
+    configure,
+    current,
+    decision,
+    ff,
+    files,
+    init,
+    read,
+    state,
+    write,
+)
 from filmcut.edit import plan
 from filmcut.library import shortlist
 from filmcut.media import scan
@@ -186,6 +196,36 @@ class MusicCaptions(unittest.TestCase):
         self.assertIn("Noto Serif CJK SC,46,&H00B6E3FF", ass)
         self.assertEqual(len(list(out.glob("*.srt"))), 4)
         decision(p, "screen", "test")
+        # Old receipts were bound to the entire library. Don't upgrade or bypass them.
+        old = state(p)
+        for stage, rec in old["approvals"].items():
+            rec.pop("scope")
+            rec["files"] = files(p, old, stage, legacy=True)
+        self.assertEqual(current(p, old), "final")
+        ff(p, "-f", "lavfi", "-i", "anoisesrc=d=1", p / "music/spare.wav")
+        shortlist(p)
+        self.assertEqual(current(p, old), "edit")
+        self.assertEqual(current(p, state(p)), "final")
+        write(self.edit / "lyrics/unused.srt", srt("测试"))
+        self.assertEqual(current(p, state(p)), "final")
+        cfg = config.merge(
+            self.cfg, {"music_sources": {"prompt": "听听候选", "playlist": ["spare"]}}
+        )
+        configure(p, cfg)
+        self.assertEqual(current(p, state(p)), "final")
+        spare = p / "music/candidates"
+        spare.mkdir()
+        configure(
+            p, config.merge(cfg, {"music_sources": {"directory": "music/candidates"}})
+        )
+        shortlist(p)
+        self.assertEqual(current(p, state(p)), "final")
+        self.assertIn(key, read(self.edit / "music-library.json"))
+        library = read(self.edit / "music-library.json")
+        changed = config.merge(library, {key: {"signature": [1, 2]}})
+        write(self.edit / "music-library.json", changed)
+        self.assertEqual(current(p, state(p)), "edit")
+        write(self.edit / "music-library.json", library)
         trans = self.edit / f"lyrics/{key}.translation.srt"
         write(trans, srt("修改译文"))
         self.assertEqual(current(p, state(p)), "screen")
