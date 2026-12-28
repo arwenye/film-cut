@@ -6,6 +6,67 @@
 
 [开始使用](docs/workflow.md) · [全部 18 项配置速查](docs/config.md#全部配置项) · [一场戏怎么剪](docs/director.md) · [剪辑单格式](docs/timeline.md) · [版本计划](docs/roadmap.md) · [开发记录](docs/changes.md)
 
+## 本地试用
+
+**先试选片，无需接硬盘。** 解压本地试用包，在 Codex 中打开含本文件的文件夹。包内 `sample` 有两条合成视频。如果从 GitHub 获取代码，请自备一两段测试视频放入 `sample`。PR #7 合并前请用 `feature/scene-highlights` 分支。
+
+> 先检查 Python、FFmpeg 和 FFprobe。用 sample 里的素材新建 projects/try，按观察式纪录片预设，目标 75 秒，横屏 16:9。盘点后推荐最多六段，保留动作和停顿，告诉我打开哪个选片页。只在本地处理，先别剪，也别通过审核。
+
+**配置改哪里**　[根目录 config.json](config.json) 的 `defaults` 列出所有 18 项。新建后只改 `projects/try/config.json`，推荐用 `config` 命令预览再保存。四种预设、音乐优先级、字幕和调色设置见[配置说明](docs/config.md)。`--limit` 和 `--threshold` 是[本次选片参数](docs/scenes.md)，无需写进配置。
+
+<details>
+<summary>手动试用 · Windows PowerShell</summary>
+
+在解压后的 Film-Cut 文件夹中打开 PowerShell。需要 Python 3.12 和带 FFprobe 的 FFmpeg。缺哪个就安装哪个，安装后重开终端。
+
+```powershell
+winget install --id Python.Python.3.12 -e
+winget install --id Gyan.FFmpeg -e
+```
+
+```powershell
+py -3.12 -V
+ffmpeg -version
+ffprobe -version
+py -3.12 -m filmcut projects/try init --preset observational --duration 75s --aspect 16:9
+py -3.12 -m filmcut projects/try scan sample
+py -3.12 -m filmcut projects/try scenes --limit 6
+```
+
+想试散文电影预设，先看哪些参数会变。确认后去掉 `--dry-run` 保存。
+
+```powershell
+py -3.12 -m filmcut projects/try config --preset essay --dry-run
+```
+
+</details>
+
+<details>
+<summary>手动试用 · macOS 终端</summary>
+
+在解压后的 Film-Cut 文件夹中打开终端。已安装 Homebrew 时，缺少工具可运行 `brew install python@3.12 ffmpeg-full`，再运行 `export PATH="$(brew --prefix ffmpeg-full)/bin:$PATH"`。
+
+```bash
+python3.12 -V
+ffmpeg -version
+ffprobe -version
+python3.12 -m filmcut projects/try init --preset observational --duration 75s --aspect 16:9
+python3.12 -m filmcut projects/try scan sample
+python3.12 -m filmcut projects/try scenes --limit 6
+```
+
+想试散文电影预设，先看哪些参数会变。确认后去掉 `--dry-run` 保存。
+
+```bash
+python3.12 -m filmcut projects/try config --preset essay --dry-run
+```
+
+</details>
+
+**看到什么算成功**　最后一行 JSON 的 `review` 是相对工程的路径。打开 `projects/try/cache/scenes/本次版本/index.html`。试用包应识别 2 条视频、4 个镜头。点「标记保留」，切到「全部镜头」回看，再重开同一页检查标记。需要交给 Codex 时导出 JSON。
+
+**再试一次**　同一工程跳过 `init`，只调整推荐数量时重跑 `scenes` 即可。想测试自己的素材，先新建另一个工程，把 `scan sample` 中的 `sample` 换成本地视频目录。原片留在原位，详见[硬盘与重连](docs/workflow.md)。
+
 ## 只用一句话
 
 在连接硬盘的电脑上打开仓库，按[首次安装](docs/workflow.md)检查工具。把下面的路径换成你的一小批素材。
@@ -13,6 +74,12 @@
 > 用 E:\旅行\第一天 的画面和现场声，剪 75 秒。想留住大家散场前那一刻。
 
 之后直接说“把 B 机也加进来”“再看看另一首歌，别动已剪的版本”或“继续上次的剪辑”。Codex 根据当前任务调用 [film-cut](.agents/skills/film-cut/SKILL.md)，有取舍时再请你判断。
+
+## 先看值得停留的几秒
+
+> 把下午的素材自动分镜，挑六段让我听听现场声。别漏掉动作结束后安静下来的地方。
+
+[分镜选片](docs/scenes.md)在盘点后按需运行。重复文件只推荐一次，动作和停顿都能入选。切回原片能直接看前后几秒。标记可在同一浏览器重开原页时恢复，也能导出交给 Codex。原片、场记和已审剪辑都保持原样。
 
 ## 换风格或只调一项
 
@@ -63,7 +130,7 @@
 |审核点|你能打开的东西|最重要的问题|
 |---|---|---|
 |brief 创作方向|brief.md|希望观众记住谁的哪一刻？|
-|select 素材筛选|edit/index.html、selects.md|有被错过的动作或不能用的画面吗？|
+|select 素材筛选|edit/index.html、分镜选片页、selects.md|有被错过的动作或不能用的画面吗？|
 |edit 结构|edit/story.md、timeline.json|镜头顺序改变了事情的真实含义吗？|
 |rough 原声版|renders/版本/review.html|不听配乐，哪里还想多停一会儿？|
 |screen 声画版|同目录的审片页、SRT、技术报告|音乐、字幕和包装是否抢走了人物？|
@@ -76,7 +143,7 @@
 |技能|负责|
 |---|---|
 |[film-cut](.agents/skills/film-cut/SKILL.md)|一句话起步、续剪、审片与回退|
-|[film-ingest](.agents/skills/film-ingest/SKILL.md)|盘点、抽帧、外接盘重连与场记|
+|[film-ingest](.agents/skills/film-ingest/SKILL.md)|盘点、自动分镜、精彩片段初筛、抽帧与重连|
 |[film-story](.agents/skills/film-story/SKILL.md)|拍摄建议、结构、分镜、选择理由|
 |[film-picture](.agents/skills/film-picture/SKILL.md)|主声音轨、机位切换、参考调色、转场与动态包装|
 |[film-dialogue](.agents/skills/film-dialogue/SKILL.md)|现场声、配音、逐词复核与字幕|

@@ -71,6 +71,24 @@ class Cli(unittest.TestCase):
         self.cli("config", "--duration", "bad", fail=True)
         self.cli("render", "rough", fail=True)
 
+    def test_scenes(self):
+        p = self.p
+        self.assertIn("scan", self.cli("scenes", fail=True))
+        ff(p, "-f", "lavfi", "-i", "smptebars=s=160x90:d=2", p / "raw/test.mp4")
+        ff(p, "-f", "lavfi", "-i", "anullsrc=d=2", p / "raw/silence.wav")
+        self.cli("scan", "--fast")
+        data = read(p / "edit/catalog.json")
+        clip, sound = sorted(data, key=lambda k: data[k]["kind"], reverse=True)
+        result = self.cli("scenes", "--limit", "1")
+        self.assertEqual(
+            (result["videos"], result["scenes"], result["highlights"]), (1, 1, 1)
+        )
+        self.assertTrue((p / result["review"]).is_file())
+        self.assertEqual(self.cli("scenes", clip)["highlights"], 1)
+        self.cli("scenes", sound, fail=True)
+        self.cli("scenes", "--threshold", "nan", fail=True)
+        self.cli("scenes", "--limit", "0", fail=True)
+
     def test_commands_and_review(self):
         p = self.p
         self.assertEqual(self.cli("status")["stage"], "brief")

@@ -82,14 +82,18 @@ def signature(path):
     return [st.st_size, st.st_mtime_ns]
 
 
+def verify_source(key, src):
+    check(
+        signature(Path(src["path"])) == src["signature"],
+        f"{key} 的源文件已变化，需重新 scan",
+    )
+
+
 def catalog(p):
     data = read(p / "edit/catalog.json")
     check(data, "素材表为空")
     for key, r in data.items():
-        check(
-            signature(Path(r["path"])) == r["signature"],
-            f"{key} 的源文件已变化，需重新 scan",
-        )
+        verify_source(key, r)
     return data
 
 
@@ -121,7 +125,8 @@ def frame(p, src, out, t, width=320, source=None):
 
 
 def inspect_range(p, key, start, end, step):
-    r = catalog(p)[key]
+    r = read(p / "edit/catalog.json")[key]
+    verify_source(key, r)
     check(
         r["kind"] == "video" and 0 <= start < end <= r["duration"],
         "需要有效的视频时间范围",
