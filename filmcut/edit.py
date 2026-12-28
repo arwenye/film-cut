@@ -1,35 +1,14 @@
 import importlib.util
-import re
 import sys
 
-from . import config
+from . import captions, config
 from .core import check, num, read, run, stamp, state, write
+from .library import include_tracks
 from .media import catalog
 from .music import music_notes
 
-
-def subtitles(path, duration):
-    result = []
-
-    def seconds(value):
-        h, m, s, ms = map(int, re.split("[:,]", value))
-        check(m < 60 and s < 60, "字幕时间码无效")
-        return h * 3600 + m * 60 + s + ms / 1000
-
-    tc = r"(\d{2}:\d{2}:\d{2},\d{3})"
-    raw = path.read_text(encoding="utf-8-sig").strip()
-    for block in re.split(r"\n\s*\n", raw) if raw else []:
-        lines = block.splitlines()
-        check(len(lines) >= 3 and lines[0].isdigit(), "需要标准 SRT 编号、时间和正文")
-        match = re.fullmatch(tc + r"\s+-->\s+" + tc, lines[1].strip())
-        check(match, f"字幕时间码错误 {lines[1]}")
-        a, b = map(seconds, match.groups())
-        check(
-            0 <= a < b <= duration + 0.001 and (not result or a >= result[-1][1]),
-            f"字幕 {lines[0]} 重叠或越界",
-        )
-        result.append((a, b, "\n".join(lines[2:])))
-    return result
+# Retain the original public SRT reader for existing projects.
+subtitles = captions.subtitles
 
 
 def region(data, item, kind):
@@ -128,17 +107,27 @@ def plan(p, finish=False, cfg=None):
         if c["role"] == "vo":
             protect.append((c["at"], c["at"] + c["dur"]))
     cues = []
-    if finish:
-        subs = subtitles(p / "edit/subtitles.srt", total)
-        for a, b, txt in subs:
-            if len(txt) / (b - a) > 8 or b - a < 0.7:
-                notes.append(f"字幕 {a:.3f} s 阅读时间偏短，复听断句")
-        for c in read(p / "edit/music.json")["cues"]:
+    music_first = cfg.get("music_priority") == "bgm_first"
+    if music_first or finish:
+        proposed = read(p / "edit/music.json")["cues"]
+        check(
+            not music_first or proposed,
+            "配乐优先需要先用 music-list 选定本地音乐，并在 edit/music.json 填写有使用依据的选段。也可改用故事优先。",
+        )
+        include_tracks(p, data, [c["id"] for c in proposed])
+        for c in proposed:
             layer(c)
             num(c.get("duck_db", cfg["duck_db"]), -60, 0)
         cues = music_notes(p, data, total, cuts[:-1], protect)
         for cue in cues:
             cue.setdefault("duck_db", cfg["duck_db"])
+        if music_first:
+            notes.append(
+                "配乐优先，审镜头表前请核对 edit/music-review.md 中的重拍与保护区"
+            )
+    if finish:
+        _, warnings = captions.tracks(p, cfg, cues, total)
+        notes.extend(warnings)
     write(
         p / "edit/checks.md",
         f"# 技术预检 · {frames} 帧 · {total:.3f} s\n\n"

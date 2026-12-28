@@ -90,6 +90,8 @@ py -3.12 -m filmcut $P relink "E:\旅行" "F:\旅行"
 
 ## 4　每次只做一阶段
 
+先读[音乐顺序与四轨字幕](music-captions.md)。配乐优先时在 edit 前选择本地配乐和时间锚点，在 rough 同一时刻切换原声与试听；故事优先沿用下表。
+
 |看到的阶段|操作和停下来的位置|
 |---|---|
 |select|完成 selects.md，确认隐私、漏选和备用段落，再 approve select|

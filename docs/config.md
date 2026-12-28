@@ -8,7 +8,7 @@
 
 ## 全部配置项
 
-打开仓库根目录的 [config.json](../config.json)，在 `defaults` 里能看到全部 **13 项**。只改一部片时，编辑该影片工程里的 `config.json`。想把几项偏好用到多部片上，参考 [quiet.json](../examples/quiet.json)。
+打开仓库根目录的 [config.json](../config.json)，在 `defaults` 里能看到全部 **18 项**。只改一部片时，编辑该影片工程里的 `config.json`。想把几项偏好用到多部片上，参考 [quiet.json](../examples/quiet.json)。
 
 | 字段 | 用来调整 | 出厂默认值 | 可选值或填写规则 | 复核起点 |
 |---|---|---|---|---|
@@ -25,8 +25,13 @@
 | `fps` | 每秒帧数 | `25` | 整数 24、25、30、50、60，镜头时长乘帧率须为整数 | edit |
 | `subtitle_size` | ASS 字幕字号 | `52` | 16–120 的整数，审片与成片按同一比例排版 | screen |
 | `duck_db` | 对白保护区内的配乐衰减 | `-12` | −60 至 0 dB，可含小数。0 表示不降低，越负越轻 | screen |
+| `music_priority` | 故事或配乐先行 | `"story_first"` | `story_first` 先剪故事，`bgm_first` 先确认配乐选段 | brief |
+| `music_sources` | 本片的选曲来源 | 空目录、空清单、空提示 | directory 指本地文件夹，playlist 是候选列表，prompt 记录这次的意图 | 配乐优先 edit，其余 screen |
+| `lyrics_mode` | 歌词显示 | `"off"` | off 关闭、original 原文、translation 译文、bilingual 双语 | screen |
+| `translation_language` | 目标语言 | 简体中文 | 非空文字。由 Codex 按要求翻译已提供的文字，渲染器读取译文文件 | screen |
+| `caption_styles` | 共用样式及四轨分别调整 | 见 [四轨设置](music-captions.md) | base、dialogue、narration、lyrics、translation 内分别设置位置、字体、字号、颜色、偏移等 | screen |
 
-**看懂生效范围。** 六个文字字段指导 Codex 做创作判断。修改文字不会自动套滤镜、插入配乐或改写镜头表。两个时长字段用于规划和预检，程序报告偏差，保留真实动作和对白。其余五项直接影响渲染或混音。
+**看懂生效范围。** 六个创作描述字段指导 Codex 做创作判断。修改文字不会自动套滤镜、插入配乐或改写镜头表。两个时长字段用于规划和预检，程序报告偏差，保留真实动作和对白。画幅、帧率、构图、字号和衰减量控制渲染或混音。详见[配乐与四轨字幕](music-captions.md)。
 
 **看懂复核起点。** `brief` 对应创作方向，`edit` 对应镜头表，`screen` 对应声画审片。修改多项时从最早受影响的阶段复核。调整字段顺序或缩进不影响审核。新工程的每个渲染版本都附带当时的配置。
 

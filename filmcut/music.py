@@ -1,11 +1,12 @@
 """Beat suggestions are notes, never silent changes to picture lock."""
 
 from .core import check, num, read, write
-from .media import catalog
+from .library import include_tracks
 
 
 def analyze(p, key):
-    r = catalog(p)[key]
+    index = p / "edit/catalog.json"
+    r = include_tracks(p, read(index) if index.exists() else {}, [key])[key]
     check(r["kind"] == "audio", "请选择曲库音频 ID")
     try:
         import librosa

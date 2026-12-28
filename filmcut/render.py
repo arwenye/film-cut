@@ -1,10 +1,9 @@
 """Frame-quantized, local SDR renders. Work in unique folders, never overwrite a cut."""
 
 import json
-import shutil
 from pathlib import Path
 
-from . import config
+from . import captions, config
 from .core import (
     STAGES,
     check,
@@ -15,11 +14,12 @@ from .core import (
     probe,
     require,
     run,
+    stage_inputs,
     stamp,
     state,
     write,
 )
-from .edit import plan, subtitles
+from .edit import plan
 
 
 def segment(p, dst, shot, data, fps, width, height, final, framing):
@@ -90,43 +90,6 @@ def segment(p, dst, shot, data, fps, width, height, final, framing):
     )
 
 
-def ass(p, folder, total, cfg):
-    src = p / "edit/subtitles.srt"
-    subs = subtitles(src, total)
-    if not subs:
-        return False
-
-    def tc(t):
-        m, cs = divmod(round(100 * t), 6000)
-        return f"{m // 60}:{m % 60:02}:{cs // 100:02}.{cs % 100:02}"
-
-    w, h = config.size(cfg)
-    margin = round(w * 0.068)
-    bottom = round(h * 0.074)
-    header = f"""[Script Info]
-ScriptType: v4.00+
-PlayResX: {w}
-PlayResY: {h}
-WrapStyle: 0
-[V4+ Styles]
-Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Film,Noto Sans CJK SC,{cfg["subtitle_size"]},&H00F6F5F2,&H00FFFFFF,&H50101010,&H80000000,0,0,0,0,100,100,1,0,1,2,1,2,{margin},{margin},{bottom},1
-[Events]
-Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
-    events = []
-    for a, b, txt in subs:
-        safe = txt.translate(str.maketrans({"{": "｛", "}": "｝", "\\": "＼"})).replace(
-            "\n", r"\N"
-        )
-        events.append(
-            f"Dialogue: 0,{tc(a)},{tc(b)},Film,,0,0,0,," + r"{\fad(80,100)}" + safe
-        )
-    write(folder / "captions.ass", header + "\n".join(events) + "\n")
-    shutil.copyfile(src, folder / "captions.srt")
-    return True
-
-
 def duck(protect, amount):
     # Piecewise-linear gain, evaluated in the film clock. min() handles overlaps.
     factors = []
@@ -144,7 +107,7 @@ def duck(protect, amount):
     return f"volume='{expr}':eval=frame"
 
 
-def mix(p, folder, data, layers, cues, protect, d, caption, final):
+def mix(p, folder, data, layers, cues, protect, d, caption, final, output="film.mp4"):
     args = ["-i", "picture.mov"]
     graph = []
     for i, c in enumerate([*layers, *cues], 1):
@@ -175,7 +138,8 @@ def mix(p, folder, data, layers, cues, protect, d, caption, final):
         inputs
         + f"amix=inputs={count + 1}:duration=first:normalize=0,alimiter=limit=0.85:level=0:latency=1,apad,atrim=duration={d}[mix]"
     )
-    write(folder / "mix.ffgraph", ";".join(graph))
+    script = "mix.ffgraph" if output == "film.mp4" else "audition.ffgraph"
+    write(folder / script, ";".join(graph))
     video = (
         [
             "-vf",
@@ -194,7 +158,7 @@ def mix(p, folder, data, layers, cues, protect, d, caption, final):
         p,
         *args,
         "-filter_complex_script",
-        "mix.ffgraph",
+        script,
         "-map",
         "0:v:0",
         "-map",
@@ -210,7 +174,7 @@ def mix(p, folder, data, layers, cues, protect, d, caption, final):
         "-1",
         "-movflags",
         "+faststart",
-        "film.mp4",
+        output,
         cwd=folder,
     )
 
@@ -275,13 +239,17 @@ def render(p, stage):
     final = stage == "final"
     finish = stage != "rough"
     cfg = config.project(p)
+
+    def inputs():
+        return {
+            name: digest(p / name)
+            for st in STAGES
+            if finish or st != "screen"
+            for name in stage_inputs(p, st, cfg)
+        }
+
+    snapshot = inputs()
     tl, data, d, cues, protect = plan(p, finish, cfg)
-    snapshot = {
-        name: digest(p / name)
-        for st in STAGES
-        if finish or st != "screen"
-        for name in STAGES[st]
-    }
     folder = p / "renders" / (stamp() + "-" + stage)
     folder.mkdir()
     fps = tl["fps"]
@@ -311,17 +279,30 @@ def render(p, stage):
         folder,
         data,
         tl.get("layers", []),
-        cues,
+        cues if finish else [],
         protect,
         d,
-        finish and ass(p, folder, d, cfg),
+        finish and captions.export(p, folder, d, cfg, cues),
         final,
     )
+    audition = not finish and bool(cues)
+    if audition:
+        mix(
+            p,
+            folder,
+            data,
+            tl.get("layers", []),
+            cues,
+            protect,
+            d,
+            False,
+            False,
+            "audition.mp4",
+        )
+        write(folder / "audition.json", {"cues": cues})
     qc(p, folder, d, fps, w, h)
     check(
-        s == state(p)
-        and cfg == config.project(p)
-        and all(digest(p / name) == val for name, val in snapshot.items()),
+        s == state(p) and cfg == config.project(p) and snapshot == inputs(),
         "渲染时工程发生变化，请重新渲染",
     )
     plan(p, finish)
@@ -335,6 +316,8 @@ def render(p, stage):
         "file": str((folder / "film.mp4").relative_to(p)),
         "inputs": snapshot,
     }
+    if audition:
+        item["audition"] = str((folder / "audition.mp4").relative_to(p))
     s["renders"][stage] = item
     item["files"] = (
         files(p, s, stage) if not final else {"film.mp4": digest(folder / "film.mp4")}
@@ -350,6 +333,7 @@ def render(p, stage):
             "version": folder.name,
             "fps": fps,
             "summary": config.describe(cfg),
+            "audition": audition,
         },
         ensure_ascii=False,
     ).replace("<", "\\u003c")

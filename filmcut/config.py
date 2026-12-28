@@ -6,6 +6,8 @@ import json
 import math
 from pathlib import Path
 
+from . import captions
+
 LIBRARY = Path(__file__).resolve().parents[1] / "config.json"
 SIZES = {
     "16:9": (1920, 1080),
@@ -16,10 +18,37 @@ SIZES = {
     "2.39:1": (1912, 800),
 }
 TEXT = ("style", "pacing", "color", "narration", "music", "transitions")
+EXTENSIONS = {
+    "music_priority": "story_first",
+    "music_sources": {"directory": "", "playlist": [], "prompt": ""},
+    "lyrics_mode": "off",
+    "translation_language": "简体中文",
+    "caption_styles": captions.STYLES,
+}
+
+
+def merge(base, update):
+    result = base.copy()
+    for k, v in update.items():
+        result[k] = (
+            merge(result[k], v)
+            if isinstance(result.get(k), dict) and isinstance(v, dict)
+            else v
+        )
+    return result
+
+
 GROUPS = {
-    "brief": (*TEXT, "target_seconds"),
+    "brief": (*TEXT, "target_seconds", "music_priority"),
     "edit": ("aspect_ratio", "framing", "fps", "shot_seconds"),
-    "screen": ("subtitle_size", "duck_db"),
+    "screen": (
+        "subtitle_size",
+        "duck_db",
+        "music_sources",
+        "lyrics_mode",
+        "translation_language",
+        "caption_styles",
+    ),
 }
 # Old projects have no config and no config hashes in their review receipts.
 LEGACY = {
@@ -53,7 +82,25 @@ def validate(cfg):
     keys = {"preset"}.union(*GROUPS.values())
     if mismatch := keys.symmetric_difference(cfg):
         raise ValueError(f"配置项缺失或不支持 {', '.join(sorted(mismatch))}")
-    for k in ("preset", *TEXT):
+    if cfg["music_priority"] not in ("story_first", "bgm_first"):
+        raise ValueError("music_priority 请选择 story_first 或 bgm_first")
+    if cfg["lyrics_mode"] not in ("off", "original", "translation", "bilingual"):
+        raise ValueError("lyrics_mode 请选择 off、original、translation 或 bilingual")
+    sources = cfg["music_sources"]
+    if not (
+        isinstance(sources, dict)
+        and set(sources) == {"directory", "playlist", "prompt"}
+        and all(isinstance(sources[k], str) for k in ("directory", "prompt"))
+        and isinstance(sources["playlist"], list)
+        and all(
+            isinstance(track, str) and track.strip() for track in sources["playlist"]
+        )
+    ):
+        raise ValueError(
+            "music_sources 需要 directory、prompt 字符串和 playlist 字符串数组"
+        )
+    captions.styles(cfg)
+    for k in ("preset", "translation_language", *TEXT):
         if not isinstance(cfg[k], str) or not cfg[k].strip():
             raise ValueError(f"{k} 需要非空文字")
     for k, allowed in (
@@ -102,13 +149,15 @@ def template(name=None):
         or not isinstance(presets[key], dict)
     ):
         raise ValueError(f"未知预设 {key}，可选 {', '.join(presets)}")
-    return validate({**library["defaults"], **presets[key], "preset": key})
+    return validate(
+        merge(merge(EXTENSIONS, library["defaults"]), {**presets[key], "preset": key})
+    )
 
 
 def project(p):
     path = p / "config.json"
     if path.exists():
-        return validate(load(path))
+        return validate(merge(EXTENSIONS, load(path)))
     state_path = p / "state.json"
     if state_path.exists() and load(state_path).get("config_required"):
         raise ValueError("缺失工程 config.json，请从 history 或已输出的版本中恢复")
@@ -120,7 +169,14 @@ def project(p):
 def review_hash(cfg, stage):
     if stage not in GROUPS or "preset" not in cfg:
         return None
-    subset = {k: cfg[k] for k in GROUPS[stage]}
+    # Keep historical receipts valid when the new options retain their legacy behavior.
+    subset = {
+        k: cfg[k]
+        for k in GROUPS[stage]
+        if k not in EXTENSIONS or cfg[k] != EXTENSIONS[k]
+    }
+    if cfg["music_priority"] == "bgm_first" and stage == "edit":
+        subset["music_sources"] = cfg["music_sources"]
     return hashlib.sha256(json.dumps(subset, sort_keys=True).encode()).hexdigest()
 
 
@@ -138,7 +194,9 @@ def describe(cfg):
     if "preset" not in cfg:
         return "旧工程 · 16:9 · 帧率沿用剪辑单"
     return (
-        f"{cfg['style']} · 目标 {cfg['target_seconds']:g} 秒 · "
+        ("配乐优先" if cfg["music_priority"] == "bgm_first" else "故事优先")
+        + " · "
+        + f"{cfg['style']} · 目标 {cfg['target_seconds']:g} 秒 · "
         f"{cfg['aspect_ratio']} · {cfg['framing']} · {cfg['fps']} fps"
     )
 
@@ -168,6 +226,18 @@ def options(cmd):
     cmd.add_argument("--framing", choices=("pad", "crop"))
     cmd.add_argument("--fps", type=int)
     cmd.add_argument("--style", help="本片的风格描述")
+    cmd.add_argument("--music-priority", choices=("story_first", "bgm_first"))
+    cmd.add_argument("--music-dir", help="本地授权曲库，项目内相对路径或绝对路径")
+    cmd.add_argument(
+        "--track",
+        action="append",
+        help="歌名、音频 ID 或本地文件，可重复以替换候选清单",
+    )
+    cmd.add_argument("--music-prompt", help="本片选曲与使用意图")
+    cmd.add_argument(
+        "--lyrics-mode", choices=("off", "original", "translation", "bilingual")
+    )
+    cmd.add_argument("--translation-language")
 
 
 def resolve(args, p=None):
@@ -177,9 +247,29 @@ def resolve(args, p=None):
     preset = overrides.pop("preset", None)
     flags = {
         k: getattr(args, k)
-        for k in ("target_seconds", "aspect_ratio", "framing", "fps", "style")
+        for k in (
+            "target_seconds",
+            "aspect_ratio",
+            "framing",
+            "fps",
+            "style",
+            "music_priority",
+            "lyrics_mode",
+            "translation_language",
+        )
         if getattr(args, k) is not None
     }
+    sources = {
+        k: v
+        for k, v in (
+            ("directory", args.music_dir),
+            ("playlist", args.track),
+            ("prompt", args.music_prompt),
+        )
+        if v is not None
+    }
+    if sources:
+        flags["music_sources"] = sources
     if p is not None and not (args.config or args.preset is not None or flags):
         return project(p)
     if p is None or args.preset is not None or not (p / "config.json").exists():
@@ -190,4 +280,4 @@ def resolve(args, p=None):
         base = project(p)
     if preset is not None and args.preset is None and preset != base["preset"]:
         raise ValueError("切换预设请使用 --preset。局部调整文件中请省略 preset")
-    return validate({**base, **overrides, **flags})
+    return validate(merge(merge(base, overrides), flags))

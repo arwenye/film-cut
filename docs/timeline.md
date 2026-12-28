@@ -43,8 +43,12 @@
 2. check --mix 生成 music-review.md。每个切点在 ±120 ms 内给候选偏移，保护区附近保留原剪法，所有建议仅供复核。选段可重叠，自己设置相应淡入淡出。未指定淡入淡出默认 0。保护区前 180 ms 渐降，结束后 350 ms 恢复，衰减量沿用工程 duck_db 或单段覆写值。按成片时间控制，只压配乐。
 3. 混音使用立体声、48 kHz、峰值限幅。技术报告通过 FFmpeg ebur128 测量 LUFS 和真峰值。限幅不保证发行响度或编码后峰值达标。成片需按目标平台实测验收。
 
+## 配乐优先与字幕分轨
+
+[选曲与四轨字幕指南](music-captions.md) 列出歌单、目录、对话传参、LRC/SRT 导入、双语、位置及字体设置。bgm_first 在镜头表确认前校验音乐，粗剪另存 audition.mp4 供试听，原声版仍为转写依据。
+
 ## 字幕与导出
 
-rough 是带原声和 layers 的无配乐、无字幕版。通过后可执行 transcribe --model small --language zh，在输出的缓存目录校对逐词时间戳和 SRT，复制确认文本到 edit/subtitles.srt。UTF-8 标准 SRT 允许一个时间块内分两行，不得重叠或越界。空文件不烧字幕。校对台词、读速、字形与安全区。screen 和 final 将非空字幕转为 ASS，使用 80/100 毫秒淡入淡出，保留独立 SRT 和 ASS。
+rough 是带原声和 layers 的无配乐、无字幕版。通过后可执行 transcribe --model small --language zh，在输出的缓存目录校对逐词时间戳和 SRT，把确认文本分到 edit/subtitles.srt（对白）与 edit/narration.srt（旁白）。UTF-8 标准 SRT 允许一个时间块内分两行，不得重叠或越界。空文件不烧字幕。校对台词、读速、字形与安全区。screen 和 final 将非空字幕转为 ASS，默认使用 80/100 毫秒淡入淡出，可按轨道配置，保留独立 SRT 和 ASS。
 
 输出目录中的 review.html 和 film.mp4 要放在一起。rough 与 screen 的画幅与 final 一致，像素尺寸见 [画幅表](config.md)。统一使用 H.264 8-bit 4:2:0 与 AAC 立体声。专业母版需另行确定帧率、色域、响度、字幕与分轨规格。

@@ -2,9 +2,10 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import config
+from . import captions, config
 from .core import STAGES, configure, decision, init, state, status
 from .edit import plan, transcribe
+from .library import shortlist
 from .media import inspect_range, relink, scan
 from .music import analyze
 from .render import render
@@ -31,6 +32,13 @@ def main():
     cmd.add_argument("id")
     for field in ("start", "end", "step"):
         cmd.add_argument(field, type=float)
+    commands.add_parser("music-list", help="整理配置中的本地候选音乐和未匹配歌名")
+    cmd = commands.add_parser(
+        "import-lyrics", help="导入本地逐行 LRC 或 SRT，按歌曲时间保存"
+    )
+    cmd.add_argument("id")
+    cmd.add_argument("file", type=Path)
+    cmd.add_argument("--translation", action="store_true")
     commands.add_parser("beats", help="可选 librosa 测拍").add_argument("id")
     cmd = commands.add_parser("check", help="检查镜头表，加 --mix 后也检查配乐字幕")
     cmd.add_argument("--mix", action="store_true")
@@ -60,6 +68,10 @@ def main():
         relink(p, a.old, a.new)
     elif a.command == "inspect":
         inspect_range(p, a.id, a.start, a.end, a.step)
+    elif a.command == "music-list":
+        shortlist(p)
+    elif a.command == "import-lyrics":
+        captions.import_lyrics(p, a.id, a.file, a.translation)
     elif a.command == "beats":
         analyze(p, a.id)
     elif a.command == "check":

@@ -128,6 +128,7 @@ def init(p, idea, cfg=None):
         "raw",
         "music",
         "edit",
+        "edit/lyrics",
         "hyperframes",
         "renders",
         "logs",
@@ -175,6 +176,7 @@ def init(p, idea, cfg=None):
     write(p / "edit/timeline.json", {"shots": [], "layers": [], "protect": []})
     write(p / "edit/music.json", {"cues": []})
     write(p / "edit/subtitles.srt", "")
+    write(p / "edit/narration.srt", "")
     write(
         p / "edit/mix.md",
         "# 审片记录\n\n现场声、曲目授权与范围、对白可懂度、歌词冲突、字幕人名、肤色、隐私、交付规格：待核对\n",
@@ -212,17 +214,47 @@ def configure(p, cfg, dry_run=False):
     print(json.dumps(cfg, ensure_ascii=False, indent=2))
 
 
-def files(p, s, stage):
+def stage_inputs(p, stage, cfg):
     paths = list(STAGES[stage])
+    if stage == "screen":
+        if (p / "edit/narration.srt").exists():
+            paths.append("edit/narration.srt")
+        if cfg.get("lyrics_mode", "off") != "off":
+            paths.extend(
+                f.relative_to(p).as_posix()
+                for f in sorted((p / "edit/lyrics").glob("*.srt"))
+            )
+    if stage == "edit" and cfg.get("music_priority") == "bgm_first":
+        paths.append("edit/music.json")
+    if "edit/music.json" in paths and (p / "edit/music-library.json").exists():
+        paths.append("edit/music-library.json")
+    return paths
+
+
+def files(p, s, stage):
+    cfg = config.project(p)
+    paths = stage_inputs(p, stage, cfg)
     if stage in ("rough", "screen"):
         rec = s["renders"].get(stage)
         if not rec:
             return None
         paths.append(rec["file"])
+        if rec.get("audition"):
+            paths.append(rec["audition"])
     if any(not (p / name).is_file() for name in paths):
         return None
     result = {name: digest(p / name) for name in paths}
-    if sha := config.review_hash(config.project(p), stage):
+    if stage == "edit" and cfg.get("music_priority") == "bgm_first":
+        # A gain tweak can be auditioned in screen without unlocking picture.
+        cues = read(p / "edit/music.json")["cues"]
+        anchors = [
+            {k: c.get(k) for k in ("id", "at", "in", "dur", "bpm", "first", "beats")}
+            for c in cues
+        ]
+        result["edit/music.json"] = hashlib.sha256(
+            json.dumps(anchors, sort_keys=True).encode()
+        ).hexdigest()
+    if sha := config.review_hash(cfg, stage):
         result["config.json#" + stage] = sha
     return result
 
@@ -299,9 +331,14 @@ def decision(p, stage, note, undo=False):
             check(
                 s["renders"][stage]["files"] == snapshot, "样片或输入已变更，请重新渲染"
             )
-        for name in STAGES[stage]:
-            folder.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(p / name, folder / Path(name).name)
+        for name in stage_inputs(p, stage, config.project(p)):
+            dest = (
+                folder
+                / ("lyrics" if name.startswith("edit/lyrics/") else "")
+                / Path(name).name
+            )
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(p / name, dest)
         if (p / "config.json").is_file():
             write(folder / "config.json", config.project(p))
         saved = s["renders"].get(stage)

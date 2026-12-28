@@ -4,7 +4,7 @@
 
 **第一次使用，建议从硬盘上一个下午的素材里剪 60–90 秒。** 熟悉流程后再开约 20 分钟的长片工程。导演把握故事、情绪与发布，Codex 管理场记、镜头表、执行和返工。
 
-[开始使用](docs/workflow.md) · [全部 13 项配置速查](docs/config.md#全部配置项) · [一场戏怎么剪](docs/director.md) · [剪辑单格式](docs/timeline.md) · [版本计划](docs/roadmap.md) · [开发记录](docs/changes.md)
+[开始使用](docs/workflow.md) · [全部 18 项配置速查](docs/config.md#全部配置项) · [一场戏怎么剪](docs/director.md) · [剪辑单格式](docs/timeline.md) · [版本计划](docs/roadmap.md) · [开发记录](docs/changes.md)
 
 ## 直接交给 Codex
 
@@ -26,6 +26,14 @@ py -3.12 -m filmcut projects/shore config --aspect 9:16 --dry-run
 ```
 
 [查看预设、配置优先级、画幅和审核规则](docs/config.md)。时长和镜头节奏用于规划与检查，实际导出遵循已审剪辑单。
+
+## 先定故事还是先选歌
+
+默认 `story_first` 可以先靠原声剪好故事。切换到 `bgm_first` 时，先选本地音乐、定乐句和切点。粗剪审片页可在原声和配乐试听之间切换。歌词、译文、对白、旁白有独立位置和样式。
+
+> 这次配乐优先，从我给的歌单里找。歌词放上方，译文用小一号的暖白色。对白在下方正中，旁白靠右。保留所有对话前的呼吸声。
+
+[选曲与四轨字幕指南](docs/music-captions.md) · [可直接套用的 JSON](examples/music-first.json)
 
 ## 导演什么时候看
 

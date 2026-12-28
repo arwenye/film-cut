@@ -1,0 +1,16 @@
+{
+  "music_priority": "bgm_first",
+  "music_sources": {
+    "directory": "music",
+    "playlist": [],
+    "prompt": "选我收藏的音乐。先保留脚步声，等人物回头再进入第一句歌声。"
+  },
+  "lyrics_mode": "bilingual",
+  "translation_language": "简体中文",
+  "caption_styles": {
+    "dialogue": {"position": "下面正中", "size": 52, "color": "#FFFFFF"},
+    "narration": {"position": "右边", "font": "Noto Serif CJK SC", "size": 46, "color": "#FFE3B6", "italic": true},
+    "lyrics": {"position": "顶部居中", "font": "Noto Serif CJK SC", "size": 52, "margin_y": 7, "color": "#FAFAF4", "bold": true},
+    "translation": {"position": "顶部居中", "size": 40, "margin_y": 15, "color": "#C6E5DB"}
+  }
+}

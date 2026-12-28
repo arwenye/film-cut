@@ -22,6 +22,7 @@ li button{padding:2px 6px;margin-right:8px}#download:disabled{opacity:.45;cursor
 <small id="summary"></small>
 <div class="layout"><section>
 <video src="film.mp4" controls playsinline preload="metadata"></video>
+<button id="toggle" hidden>试听配乐</button>
 <div id="rail" aria-label="镜头位置"></div>
 <form class="line"><time></time><input required maxlength="500" aria-label="修改意见" placeholder="例如：让这次回头多停半秒"><button id="save">记一条</button></form>
 <ul id="notes"></ul>
@@ -29,11 +30,23 @@ li button{padding:2px 6px;margin-right:8px}#download:disabled{opacity:.45;cursor
 </section><aside><div class="line"><h2>剪辑点</h2><small id="count"></small></div><div id="list"></div></aside></div>
 </main>
 <script>
-const {shots,version,fps,summary}=__PAYLOAD__;
+const {shots,version,fps,summary,audition}=__PAYLOAD__;
 const $=s=>document.querySelector(s), video=$('video'), input=$('input'), notes=[];
 $('#version').textContent=version;
 $('#summary').textContent=summary;
 $('#count').textContent=shots.length+' 镜头　·　'+fps+' fps';
+let withMusic=false;
+if(audition){
+ const toggle=$('#toggle');
+ toggle.hidden=false;
+ toggle.onclick=()=>{
+   const at=video.currentTime, resume=!video.paused;
+   withMusic=!withMusic;
+   toggle.textContent=withMusic?'切回原声':'试听配乐';
+   video.onloadedmetadata=()=>{video.currentTime=at;if(resume)video.play()};
+   video.src=withMusic?'audition.mp4':'film.mp4';
+ };
+}
 function clock(t){
  const ms=Math.round(t*1000);
  return [Math.floor(ms/60000),Math.floor(ms/1000)%60].map(v=>String(v).padStart(2,'0')).join(':')+'.'+String(ms%1000).padStart(3,'0');
@@ -63,7 +76,7 @@ $('form').onsubmit=e=>{
  e.preventDefault();if(!input.value.trim())return;
  const at=Number(video.currentTime.toFixed(3)),text=input.value.trim();
  const li=document.createElement('li');button(li,clock(at),()=>jump(at));li.append(text);$('#notes').append(li);
- notes.push({at,text});input.value='';$('#download').disabled=false;
+ notes.push(audition?{at,text,withMusic}:{at,text});input.value='';$('#download').disabled=false;
 };
 $('#download').onclick=()=>{
  const a=document.createElement('a');a.download=version+'-notes.json';
