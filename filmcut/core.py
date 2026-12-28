@@ -1,0 +1,282 @@
+"""Local project, immutable review receipts and a small, explicit state machine."""
+
+import hashlib
+import json
+import math
+import shutil
+import subprocess
+import uuid
+from datetime import UTC, datetime
+from pathlib import Path
+
+STAGES = {
+    "brief": ("brief.md",),
+    "select": ("edit/catalog.json", "edit/selects.md"),
+    "edit": ("edit/story.md", "edit/timeline.json"),
+    "rough": (),
+    "screen": ("edit/music.json", "edit/subtitles.srt", "edit/mix.md"),
+}
+TITLES = dict(
+    zip(
+        STAGES,
+        ["创作方向", "素材与隐私", "故事与镜头表", "无配乐粗剪", "混音与字幕审片"],
+    )
+)
+
+
+def check(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def num(x, low=0, high=1e9):
+    check(
+        type(x) in (int, float) and math.isfinite(x) and low <= x <= high,
+        f"数值 {x} 应在 {low} 到 {high} 之间",
+    )
+    return x
+
+
+def write(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name("." + path.name + ".tmp")
+    if not isinstance(value, str):
+        value = json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False) + "\n"
+    tmp.write_text(value, encoding="utf8")
+    tmp.replace(path)
+
+
+def read(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def stamp():
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6]
+
+
+def run(p, args, cwd=None):
+    cmd = list(map(str, args))
+    with (p / "logs/commands.jsonl").open("a", encoding="utf8") as log:
+        log.write(
+            json.dumps(
+                {"at": stamp(), "cwd": str(cwd or Path.cwd()), "cmd": cmd},
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
+        result = subprocess.run(
+            cmd,
+            check=False,
+            cwd=cwd,
+            capture_output=True,
+            encoding="utf8",
+            errors="replace",
+        )
+        log.write(
+            json.dumps(
+                {"code": result.returncode, "stderr": result.stderr[-4000:]},
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
+    check(
+        not result.returncode,
+        f"{cmd[0]} 失败，见 logs/commands.jsonl\n{result.stderr[-950:]}",
+    )
+    return result.stdout
+
+
+def ff(p, *args, cwd=None, level="error"):
+    return run(
+        p, ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", level, "-n", *args], cwd
+    )
+
+
+def probe(p, path):
+    return json.loads(
+        run(
+            p,
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_streams",
+                "-show_format",
+                "-of",
+                "json",
+                path,
+            ],
+        )
+    )
+
+
+def init(p, idea):
+    check(not p.exists(), "项目目录已存在，请另取名称，或对旧项目运行 status")
+    for folder in (
+        "references",
+        "raw",
+        "music",
+        "edit",
+        "hyperframes",
+        "renders",
+        "logs",
+        "history",
+        "cache",
+    ):
+        (p / folder).mkdir(parents=True, exist_ok=True)
+    write(p / ".gitignore", "*\n")
+    write(
+        p / "brief.md",
+        f"""# {idea or "未命名影片"}
+
+一句话想法：{idea}
+观众与观看场合：待定
+看完想留下的一个感受：待定
+不能公开的人、地点和声音：待核实
+形式：观察式纪录 Vlog，文艺、优雅。现场声优先，旁白按需。
+目标：约 20 分钟，先做一个能独立成立的 60–90 秒试剪。
+交付：暂定 16:9 SDR 网络放映，按主机位确定帧率。
+""",
+    )
+    write(
+        p / "project.md",
+        "# 导演工作笔记\n\n记录决定、待核实的事实、下一次从哪里接上。审核记录见 history/。\n",
+    )
+    write(
+        p / "edit/selects.md",
+        """# 候选段落（按源时间填写，记录未看范围）
+
+|素材 ID|入–出秒|具体动作与声音|景别/机位|情绪变化|技术与隐私|取舍理由|
+|---|---|---|---|---|---|---|
+""",
+    )
+    write(
+        p / "edit/story.md",
+        """# 结构与分镜
+
+开头提出什么问题？哪一个动作改变了理解？结尾留给谁？
+备选剪法、删掉的好镜头及理由：
+
+|成片时间|章节任务|源 ID 与入出点|动作衔接|声音主角|剪切理由|待核实|
+|---|---|---|---|---|---|---|
+""",
+    )
+    write(
+        p / "edit/timeline.json", {"fps": 25, "shots": [], "layers": [], "protect": []}
+    )
+    write(p / "edit/music.json", {"cues": []})
+    write(p / "edit/subtitles.srt", "")
+    write(
+        p / "edit/mix.md",
+        "# 审片记录\n\n现场声、曲目授权与范围、对白可懂度、歌词冲突、字幕人名、肤色、隐私、交付规格：待核对\n",
+    )
+    write(p / "state.json", {"approvals": {}, "renders": {}})
+    print(p)
+
+
+def state(p):
+    check((p / "state.json").is_file(), "找不到项目 state.json，请核对项目路径")
+    return read(p / "state.json")
+
+
+def files(p, s, stage):
+    paths = list(STAGES[stage])
+    if stage in ("rough", "screen"):
+        rec = s["renders"].get(stage)
+        if not rec:
+            return None
+        paths.append(rec["file"])
+    if any(not (p / name).is_file() for name in paths):
+        return None
+    return {name: digest(p / name) for name in paths}
+
+
+def current(p, s):
+    for stage in STAGES:
+        rec = s["approvals"].get(stage)
+        if not rec or files(p, s, stage) != rec["files"]:
+            return stage
+    return "final"
+
+
+def require(p, s, target):
+    actual = current(p, s)
+    check(actual == target, f"目前应处理 {actual}，无法执行 {target}。请查看 status")
+
+
+def invalidate(s, stage):
+    for name in list(STAGES)[list(STAGES).index(stage) :]:
+        s["approvals"].pop(name, None)
+        s["renders"].pop(name, None)
+    s["renders"].pop("final", None)
+
+
+def status(p):
+    s = state(p)
+    now = current(p, s)
+    pending = False
+    lines = ["# 审片台", f"\n当前阶段 **{now}**\n"]
+    for stage in STAGES:
+        pending |= now == stage
+        rec = s["approvals"].get(stage)
+        mark = "待处理" if pending else "通过"
+        if pending and rec:
+            mark = "已过期"
+        lines.append(
+            f"- {stage} · {TITLES[stage]} · {mark}"
+            + (f" · {rec['note']}" if rec else "")
+        )
+    for name, item in s["renders"].items():
+        page = Path(item["file"]).with_name("review.html").as_posix()
+        lines.append(
+            f"- 最近输出 {name} [审片页]({page}) · [视频]({item['file']})（有效性以审核状态为准）"
+        )
+    lines.append("\n通过全片审看后才考虑发布。程序不会代发。")
+    write(p / "status.md", "\n".join(lines) + "\n")
+    print("\n".join(lines))
+
+
+def decision(p, stage, note, undo=False):
+    from .edit import plan
+    from .media import catalog
+
+    s = state(p)
+    check(note.strip(), "需要记录导演意见")
+    folder = p / "history" / stamp()
+    if undo:
+        check(stage in s["approvals"], "没有可撤回的确认")
+        invalidate(s, stage)
+    else:
+        require(p, s, stage)
+        if stage != "brief":
+            catalog(p)
+        if stage in ("edit", "rough", "screen"):
+            plan(p, stage == "screen")
+        snapshot = files(p, s, stage)
+        check(snapshot, "缺少审核文件或样片")
+        if stage in ("rough", "screen"):
+            check(
+                s["renders"][stage]["files"] == snapshot, "样片或输入已变更，请重新渲染"
+            )
+        for name in STAGES[stage]:
+            folder.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(p / name, folder / Path(name).name)
+        saved = s["renders"].get(stage)
+        invalidate(s, stage)
+        if saved:
+            s["renders"][stage] = saved
+        s["approvals"][stage] = {"id": folder.name, "note": note, "files": snapshot}
+    write(
+        folder / "decision.json",
+        {"stage": stage, "undo": undo, "note": note, "state": s},
+    )
+    write(p / "state.json", s)
+    status(p)

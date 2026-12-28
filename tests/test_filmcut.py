@@ -1,0 +1,163 @@
+"""A tiny AV bench using geometric test patterns and noise, no personal assets."""
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from filmcut.core import current, decision, ff, init, read, state, write
+from filmcut.edit import plan, subtitles
+from filmcut.media import fingerprint, relink, scan, signature
+from filmcut.render import render
+
+
+class Workflow(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.p = Path(tmp.name) / "试剪 单元 '01"
+        init(self.p, "合成素材测试")
+        self.edit = self.p / "edit"
+
+    def test_relink(self):
+        path = self.p / "raw" / "片段.mp4"
+        path.write_bytes(b"1234")
+        src = r"E:\相机\片段.mp4"
+        idx = self.edit / "catalog.json"
+        write(
+            idx,
+            {
+                "a": {
+                    "path": src,
+                    "sample": fingerprint(path),
+                    "signature": signature(path),
+                }
+            },
+        )
+        path.write_bytes(b"1235")
+        with self.assertRaises(ValueError):
+            relink(self.p, r"E:\相机", self.p / "raw")
+        self.assertEqual(read(idx)["a"]["path"], src)
+        path.write_bytes(b"1234")
+        relink(self.p, r"E:\相机", self.p / "raw")
+        self.assertEqual(read(idx)["a"]["path"], str(path))
+
+    def test_bad_subs(self):
+        s = self.edit / "subtitles.srt"
+        write(
+            s,
+            "1\n00:00:00,000 --> 00:00:01,000\n雨\n\n2\n00:00:00,900 --> 00:00:02,000\n风",
+        )
+        with self.assertRaises(ValueError):
+            subtitles(s, 3)
+
+    def test_music_and_guard(self):
+        from filmcut.music import music_notes
+
+        cue = {
+            "id": "beat",
+            "at": 1,
+            "in": 3,
+            "dur": 5,
+            "bpm": 120,
+            "first": 0,
+            "rights": "test",
+            "db": -14,
+        }
+        write(self.edit / "music.json", {"cues": [cue]})
+        music_notes(
+            self.p, {"beat": {"signature": [0, 0]}}, 8, [2.04, 3.03, 4.2], [[3, 3.3]]
+        )
+        notes = (self.edit / "music-review.md").read_text(encoding="utf8")
+        for expected in ("-40 ms", "保护对白", "超过 120 ms", "恒速估算"):
+            self.assertIn(expected, notes)
+
+    def test_gates(self):
+        p = self.p
+        with self.assertRaises(ValueError):
+            render(p, "final")
+        decision(p, "brief", "test")
+        write(p / "brief.md", "change")
+        self.assertEqual(current(p, state(p)), "brief")
+        decision(p, "brief", "changed")
+        decision(p, "brief", "undo", True)
+        self.assertEqual(current(p, state(p)), "brief")
+
+    def test_workflow(self):
+        p = self.p
+        for cam in ("a", "b"):
+            (p / "raw" / cam).mkdir()
+            sound = (
+                ["-f", "lavfi", "-i", "anoisesrc=color=pink:amplitude=0.04:d=2"]
+                if cam == "a"
+                else []
+            )
+            ff(
+                p,
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=s=320x180:r=25:d=2",
+                *sound,
+                "-c:v",
+                "libx264",
+                p / "raw" / cam / "同名.mp4",
+            )
+        ff(p, "-f", "lavfi", "-i", "anoisesrc=amplitude=0.03:d=4", p / "music/test.wav")
+        scan(p, [])
+        self.assertEqual(len(list((p / "cache/stills").glob("*.jpg"))), 6)
+        audio, a, b = list(read(self.edit / "catalog.json"))
+        self.assertNotEqual(a, b)
+        decision(p, "brief", "simulated")
+        decision(p, "select", "simulated")
+        tl = {
+            "fps": 25,
+            "shots": [
+                dict(id=a, dur=1, why="a", **{"in": 0}),
+                dict(id=b, dur=1, why="b", **{"in": 0.4}),
+            ],
+            "layers": [dict(id=audio, role="vo", at=0.2, dur=0.4, db=-3, **{"in": 0})],
+            "protect": [[0.8, 1.1]],
+        }
+        write(self.edit / "timeline.json", tl)
+        decision(p, "edit", "simulated")
+        render(p, "rough")
+        decision(p, "rough", "simulated")
+        write(self.edit / "subtitles.srt", "1\n00:00:00,100 --> 00:00:01,200\n听雨\n")
+        cue = dict(
+            id=audio,
+            at=0,
+            dur=2,
+            db=-6,
+            fade_in=0.1,
+            fade_out=0.2,
+            beats=[0.5, 1],
+            rights="fixture",
+            vocals=[[0.8, 1.1]],
+            **{"in": 0},
+        )
+        write(self.edit / "music.json", {"cues": [cue]})
+        render(p, "screen")
+        self.assertIn(
+            "与保护声冲突", (self.edit / "music-review.md").read_text(encoding="utf8")
+        )
+        write(self.edit / "mix.md", "new")
+        with self.assertRaises(ValueError):
+            decision(p, "screen", "stale")
+        render(p, "screen")
+        decision(p, "screen", "simulated")
+        render(p, "final")
+        out = p / state(p)["renders"]["final"]["file"]
+        print((out.parent / "report.md").read_text(encoding="utf8"))
+        self.assertTrue(out.is_file())
+        page = (out.parent / "review.html").read_text(encoding="utf8")
+        self.assertNotIn("__PAYLOAD__", page)
+        self.assertTrue((out.parent / "captions.ass").is_file())
+        write(self.edit / "music.json", {"cues": []})
+        self.assertEqual(current(p, state(p)), "screen")
+        with self.assertRaises(ValueError):
+            render(p, "final")
+        tl["shots"][0]["dur"] = 4
+        write(self.edit / "timeline.json", tl)
+        self.assertEqual(current(p, state(p)), "edit")
+        with self.assertRaises(ValueError):
+            plan(p)

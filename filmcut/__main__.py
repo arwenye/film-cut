@@ -1,0 +1,75 @@
+import argparse
+import sys
+from pathlib import Path
+
+from .core import STAGES, decision, init, state, status
+from .edit import plan, transcribe
+from .media import inspect_range, relink, scan
+from .music import analyze
+from .render import render
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Film Cut · 纪录片审片工作台")
+    parser.add_argument("project", type=Path, help="独立的影片工作目录")
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("init", help="新建空项目").add_argument("--idea", default="")
+    commands.add_parser("status", help="检查进度与审批失效")
+    cmd = commands.add_parser("scan", help="重建完整素材目录")
+    cmd.add_argument("roots", nargs="*")
+    cmd.add_argument("--fast", action="store_true", help="跳过预览图")
+    cmd = commands.add_parser("relink", help="外接硬盘换路径后保持 ID 并重连")
+    cmd.add_argument("old")
+    cmd.add_argument("new")
+    cmd = commands.add_parser("inspect", help="局部加密抽帧")
+    cmd.add_argument("id")
+    for field in ("start", "end", "step"):
+        cmd.add_argument(field, type=float)
+    commands.add_parser("beats", help="可选 librosa 测拍").add_argument("id")
+    cmd = commands.add_parser("check", help="检查镜头表，加 --mix 后也检查配乐字幕")
+    cmd.add_argument("--mix", action="store_true")
+    cmd = commands.add_parser("transcribe", help="可选 Whisper 识别粗剪原声")
+    cmd.add_argument("--model", default="small")
+    cmd.add_argument("--language", default="zh")
+    for name in ("approve", "reopen"):
+        cmd = commands.add_parser(name, help="记录导演通过或撤回的意见")
+        cmd.add_argument("stage", choices=STAGES)
+        cmd.add_argument("--note", required=True)
+    commands.add_parser("render", help="渲染对应版本").add_argument(
+        "stage", choices=("rough", "screen", "final")
+    )
+    a = parser.parse_args()
+    p = a.project.expanduser().resolve()
+    if a.command != "init":
+        state(p)
+    if a.command == "init":
+        init(p, a.idea)
+    elif a.command == "scan":
+        scan(p, a.roots, not a.fast)
+    elif a.command == "status":
+        status(p)
+    elif a.command == "relink":
+        relink(p, a.old, a.new)
+    elif a.command == "inspect":
+        inspect_range(p, a.id, a.start, a.end, a.step)
+    elif a.command == "beats":
+        analyze(p, a.id)
+    elif a.command == "check":
+        _, _, d, _, _ = plan(p, a.mix)
+        print(
+            f"{d:.3f} s · 见 edit/checks.md"
+            + (" 和 edit/music-review.md" if a.mix else "")
+        )
+    elif a.command == "transcribe":
+        transcribe(p, a.model, a.language)
+    elif a.command == "render":
+        render(p, a.stage)
+    else:
+        decision(p, a.stage, a.note, a.command == "reopen")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, KeyError, OSError, TypeError, IndexError) as error:
+        sys.exit(f"未完成：{error}")
