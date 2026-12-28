@@ -3,7 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import captions, color, config, delivery, motion_trial, transition
+from . import captions, chatcut, color, config, delivery, motion_trial, transition
 from .core import STAGES, configure, decision, init, state, status
 from .edit import plan, transcribe
 from .library import shortlist
@@ -74,6 +74,7 @@ def main():
     color.options(commands)
     transition.options(commands)
     motion_trial.options(commands)
+    chatcut.options(commands)
     a = parser.parse_args()
     p = a.project.expanduser().resolve()
     if a.command != "init":
@@ -84,6 +85,8 @@ def main():
         if len(sys.argv) == 3:
             return config.project(p)
         return configure(p, config.resolve(a, p), a.dry_run)
+    if a.command == "chatcut":
+        return chatcut.execute(p, a)
     if a.command == "motion":
         return motion_trial.execute(p, a)
     if a.command == "transition":
