@@ -49,4 +49,4 @@
 |不知道何时该切|在镜头表的 why 里写清观众先听见什么、看到什么才算完成动作。在已有版本试最难的接点，前后多看一镜|例如钥匙响、门闩落、关门的人停住。先保留声音到门闩落下，再比较切到街景的早晚。配乐和片名先放一边|
 |只想改一小处|按版本、原片 ID 和源入点找到旧镜头，记下哪些轨道要保留。用已有备份对照新旧剪辑单，再实际播放改动前、改动处和恢复处|只换画面时复听同一句原声，复核字幕和总长。若前段剪短，区分后段整体提前和内容被改。只抽查了三个位置就写明抽查范围|
 
-依据 [AI Cut 选句与同步](https://github.com/doublegou/AI-Cut-Skills/blob/main/ai-cut/references/editorial.md)、[导演构思](https://github.com/doublegou/AI-Cut-Skills/blob/main/ai-cut/references/direction.md)和[返修复核](https://github.com/doublegou/AI-Cut-Skills/blob/main/ai-cut/references/review.md)。这里只借鉴判断方法。沿用 Film Cut 的场记、镜头表和审核，没有安装 AI Cut 的运行环境，也没有自动锁轨或逐帧比对两版。需要多机位同步时仍先核实共同事件，再用[同步点](timeline.md)检查开头、中间和结尾。
+依据 [AI Cut 选句与同步](https://github.com/doublegou/AI-Cut-Skills/blob/main/ai-cut/references/editorial.md)、[导演构思](https://github.com/doublegou/AI-Cut-Skills/blob/main/ai-cut/references/direction.md)和[返修复核](https://github.com/doublegou/AI-Cut-Skills/blob/main/ai-cut/references/review.md)。沿用 Film Cut 的场记、镜头表和审核。[共同录音的自动同步与等长返修保护](sync-revision.md)可按需开启。需要多机位同步时仍先核实共同事件，再用[同步点](timeline.md)检查开头、中间和结尾。

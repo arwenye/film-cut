@@ -3,10 +3,11 @@
 import json
 from pathlib import Path
 
-from . import captions, config, delivery, grading, joins, motion
+from . import captions, config, delivery, grading, joins, motion, revision
 from .core import (
     STAGES,
     check,
+    data_hash,
     digest,
     ff,
     files,
@@ -372,12 +373,13 @@ def qc(p, folder, total, fps, w, h, tr, rec709, notes):
     )
 
 
-def render(p, stage, *, uhd=False, hdr=False):
+def render(p, stage, *, uhd=False, hdr=False, against=None, allow=(), lock=()):
     check(
         stage == "final" or not (uhd or hdr),
         "--4k 和 --hdr 仅用于 render final，审片版保留低清 SDR",
     )
     s = state(p)
+    original_state = data_hash(s)
     require(p, s, stage)
     final = stage == "final"
     finish = stage != "rough"
@@ -403,8 +405,11 @@ def render(p, stage, *, uhd=False, hdr=False):
         uhd or has_hdr or bool(cards) or any("color" in shot for shot in tl["shots"])
     )
     folder = p / "renders" / (stamp() + "-" + stage)
-    folder.mkdir()
     w, h = config.size(cfg, final, uhd=uhd)
+    spec = f"{w}×{h} · " + (f"HDR {delivery.CURVES[tr]}" if tr else "SDR")
+    rev = revision.capture(p, tl, cfg, cues, cards, d, spec, stage)
+    revision.preflight(p, against, rev, allow, lock)
+    folder.mkdir()
     listing = []
     notes = delivery.notes(tl["shots"], sources, w, h, cfg["framing"], uhd, tr, has_hdr)
     if cards:
@@ -521,7 +526,6 @@ def render(p, stage, *, uhd=False, hdr=False):
     item["files"] = (
         files(p, s, stage) if not final else {"film.mp4": digest(folder / "film.mp4")}
     )
-    spec = f"{w}×{h} · " + (f"HDR {delivery.CURVES[tr]}" if tr else "SDR")
     if final:
         item["delivery"] = spec
         if cards:
@@ -547,17 +551,30 @@ def render(p, stage, *, uhd=False, hdr=False):
         ensure_ascii=False,
     ).replace("<", "\\u003c")
     page = Path(__file__).with_name("review.html").read_text(encoding="utf8")
+    (folder / "picture.mov").unlink()
+    rev.update(version=folder.name, titles=revision.titles(folder), audition=audition)
+    manifest = {**item, "revision": rev, "revision_hash": data_hash(rev)}
+    if against:
+        audit = revision.compare(p, against, folder.name, allow, lock, candidate=rev)
+        revision.verify(folder, manifest)
+        check(
+            cfg == config.project(p) and snapshot == inputs(),
+            "比对期间工程发生变化，请重新渲染",
+        )
+        manifest["comparison"] = audit
+    check(data_hash(state(p)) == original_state, "工程状态已改变，未登记本次渲染")
     write(
         folder / "review.html",
         page.replace("__RATIO__", f"{w}/{h}").replace("__PAYLOAD__", payload),
     )
-    write(folder / "manifest.json", item)
+    write(folder / "manifest.json", manifest)
     write(p / "state.json", s)
-    (folder / "picture.mov").unlink()
     result = {
         "stage": stage,
         "review": (folder / "review.html").relative_to(p).as_posix(),
     }
+    if against:
+        result["comparison"] = audit
     if uhd or hdr:
         result.update(
             delivery=spec,

@@ -2,6 +2,7 @@
 
 import re
 import shutil
+from copy import deepcopy
 
 from . import config
 from .core import check, data_hash, digest, read, stamp, write
@@ -13,7 +14,14 @@ def context(p, tl, cfg):
 
 
 def set_layer(shot, field, layer, validate):
-    if layer is None:
+    if field == "sync":
+        if layer is None:
+            shot.pop("sync", None)
+            shot.pop("audio_id", None)
+        else:
+            check(set(layer) == {"audio_id", "sync"}, "同步字段有误")
+            shot.update(layer)
+    elif layer is None:
         shot.pop(field, None)
     else:
         validate(layer)
@@ -40,8 +48,13 @@ def commit(p, field, trial, stage, validate):
     for number, choices in variants.items():
         check(1 <= int(number) <= len(tl["shots"]), "镜头数量已变，请重新预览")
         shot = tl["shots"][int(number) - 1]
-        changed += choices[stage] != shot.get(field)
-        possible = {k for k in possible if choices[k] == shot.get(field)}
+        actual = shot.get(field)
+        if field == "sync":
+            actual = {
+                k: shot[k] for k in ("audio_id", "sync", "audio_in") if k in shot
+            } or None
+        changed += choices[stage] != actual
+        possible = {k for k in possible if choices[k] == actual}
         set_layer(shot, field, choices["before"], validate)
     check(
         possible and context(p, tl, config.project(p)) == trial_data["context"],
@@ -52,6 +65,10 @@ def commit(p, field, trial, stage, validate):
         return {"changed": 0}
     for number, choices in variants.items():
         set_layer(tl["shots"][int(number) - 1], field, choices[stage], validate)
+    if field == "sync":
+        from .edit import plan
+
+        plan(p, trial=deepcopy(tl))
     check(digest(path) == before, "镜头表已改变，请重新预览")
     backup = p / "history" / stamp()
     backup.mkdir()

@@ -3,7 +3,18 @@ import json
 import sys
 from pathlib import Path
 
-from . import captions, chatcut, color, config, delivery, motion_trial, scenes, transition
+from . import (
+    captions,
+    chatcut,
+    color,
+    config,
+    delivery,
+    motion_trial,
+    revision,
+    scenes,
+    sync,
+    transition,
+)
 from .core import STAGES, configure, decision, init, state, status
 from .edit import plan, transcribe
 from .library import shortlist
@@ -71,6 +82,8 @@ def main():
     cmd.add_argument(
         "--hdr", action="store_true", help="沿用原片 PQ 或 HLG 的 10 位 HDR，仅 final"
     )
+    revision.options(commands, cmd)
+    sync.options(commands)
     scenes.options(commands)
     color.options(commands)
     transition.options(commands)
@@ -94,6 +107,8 @@ def main():
         return transition.transition(p, a)
     if a.command == "color":
         return color.color(p, a)
+    if a.command == "sync":
+        return sync.execute(p, a)
     if a.command == "scenes":
         return scenes.execute(p, a)
     if a.command == "scan":
@@ -120,8 +135,18 @@ def main():
         return result
     if a.command == "transcribe":
         return transcribe(p, a.model, a.language)
+    if a.command == "compare":
+        return revision.compare(p, a.before, a.after, a.allow or [], a.lock or [])
     if a.command == "render":
-        return render(p, a.stage, uhd=a.uhd, hdr=a.hdr)
+        return render(
+            p,
+            a.stage,
+            uhd=a.uhd,
+            hdr=a.hdr,
+            against=a.against,
+            allow=a.allow or [],
+            lock=a.lock or [],
+        )
     return decision(p, a.stage, a.note, a.command == "reopen")
 
 
