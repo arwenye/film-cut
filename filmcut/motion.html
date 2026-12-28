@@ -67,7 +67,7 @@ function show(m){
 }
 cards.forEach((card,i)=>{
   const b=document.createElement('button');
-  for(const [tag,value] of [['time',time(card.start/fps)],['b',card.title],['span',kinds[card.kind]+' · '+(card.count/fps).toFixed(2)+' 秒']]){
+  for(const [tag,value] of [['time',time(card.start/fps)],['b',card.title],['span',kinds[card.kind]+(card.layout?' · '+card.layout:'')+' · '+(card.count/fps).toFixed(2)+' 秒']]){
     const el=document.createElement(tag);el.textContent=value;b.append(el);
   }
   b.onclick=()=>select(i);nav.append(b);

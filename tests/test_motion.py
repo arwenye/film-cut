@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from filmcut import config, motion
+from filmcut import config, motion, motion_trial
 from filmcut.core import decision, ff, init, probe, read, state, status, write
 from filmcut.joins import CUT
 from filmcut.media import scan
@@ -18,6 +18,110 @@ TITLE = {"kind": "title", "title": "等风的人", "at": 0.2, "dur": 1.2}
 
 
 class Motion(unittest.TestCase):
+    def test_zine_recipe_and_window(self):
+        spec = config.load(motion.ENGINE.parent / "examples/zine.json")
+        for fps in (24, 25, 30, 50, 60):
+            cards = motion.normalize(spec, fps, 11)
+            self.assertEqual([c["layout"] for c in cards], list(motion.LAYOUTS))
+        stills = motion.normalize(spec, 1, 6, poster=True)
+        self.assertEqual([c["start"] for c in stills], list(range(6)))
+        for k in motion.LAYOUTS:
+            for w, h in config.SIZES.values():
+                for ratio in (None, 16 / 9, 9 / 16, 1):
+                    x, y, a, b = motion.window(k, w, h, ratio)
+                    self.assertTrue(0 <= x < x + a <= w and 0 <= y < y + b <= h)
+                    if ratio:
+                        self.assertAlmostEqual(a / b, ratio, delta=0.015)
+        c = {"layout": "line", **TITLE}
+        for change in [
+            {"kind": "person"},
+            {"layout": "url(x)"},
+            {"position": "左上"},
+            {"window": [0, 0, 1, 1]},
+            {"still": True},
+        ]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                motion.normalize({"cards": [{**c, **change}]}, 25, 2)
+        with self.assertRaisesRegex(ValueError, "layout"):
+            motion.normalize({"cards": [TITLE]}, 1, 1, poster=True)
+        notes = list(
+            motion.warnings(
+                cards, 60, {"dialogue": [(0, 1, "对白")]}, config.template()
+            )
+        )
+        self.assertTrue(any("dialogue" in n for n in notes))
+
+    def test_poster_source_guard(self):
+        p = self.p
+        f = p / "raw/clip.mp4"
+        ff(p, "-f", "lavfi", "-i", "color=s=64x64:d=1", f)
+        scan(p, [], False)
+        key = next(iter(read(p / "edit/catalog.json")))
+        for k, at in [(key, 1), (key, -1), ("unknown", 0)]:
+            with self.assertRaises(ValueError):
+                motion_trial.poster(p, k, {}, at)
+        with self.assertRaisesRegex(ValueError, "1–6"):
+            motion_trial.poster(p, key, {"cards": [{}] * 7}, 0)
+        f.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "重新 scan"):
+            motion_trial.poster(p, key, {}, 0)
+
+    @unittest.skipUnless(
+        shutil.which("node")
+        and (motion.ENGINE / "node_modules/@remotion/renderer").exists(),
+        "optional Remotion dependencies",
+    )
+    def test_poster_from_photo_before_rough_cut(self):
+        p = self.p
+        f = p / "raw/相片.png"
+        ff(
+            p,
+            "-f",
+            "lavfi",
+            "-i",
+            "color=red:s=320x180",
+            "-frames:v",
+            1,
+            "-threads",
+            1,
+            f,
+        )
+        scan(p, [], False)
+        key = next(iter(read(p / "edit/catalog.json")))
+        before, source = state(p), f.read_bytes()
+        draft = p / "edit/poster.json"
+        write(draft, {"cards": [{"layout": "minimal", "title": "码头"}]})
+        with self.assertRaisesRegex(ValueError, "照片"):
+            motion_trial.poster(p, key, read(draft), 1)
+        raw = subprocess.check_output(
+            [sys.executable, "-m", "filmcut", p, "motion", "poster", key, draft]
+        )
+        self.assertEqual(len(raw.splitlines()), 1)
+        poster = p / json.loads(raw)["posters"][0]
+        self.assertEqual(state(p), before)
+        self.assertEqual(f.read_bytes(), source)
+        self.assertFalse((p / motion.TRACK).exists())
+        self.assertEqual(list(poster.parent.iterdir()), [poster])
+        rgb = subprocess.check_output(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-i",
+                poster,
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "-",
+            ]
+        )
+        self.assertEqual(len(rgb), 1920 * 1080 * 3)
+        self.assertGreater(min(rgb[:3]), 190)
+        center = (540 * 1920 + 745) * 3
+        self.assertGreater(rgb[center], 220)
+        self.assertLess(rgb[center + 1], 35)
+
     def test_timing_styles_and_warnings(self):
         spec = config.load(motion.ENGINE.parent / "examples/motion.json")
         for fps in (24, 25, 30, 50, 60):

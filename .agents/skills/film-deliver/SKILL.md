@@ -3,7 +3,7 @@ name: film-deliver
 description: 审片、反馈与导出，包括 4K、HDR、ChatCut 交接和播放检查。
 ---
 
-沿用最新状态，未知时运行 status。遇到批注文件用 status --notes 文件，版本不符先重新定位。记录需解决的意见，不能把批注当作批准。
+沿用最新状态，未知时运行 status。遇到批注文件用 status --notes 文件，版本不符先重新定位。局部返修按素材 ID 和源秒对齐前后版本，核对约定不动的画面、声轨或字幕，注明未验范围。批注不算批准。
 
 在允许的阶段运行 render rough、render screen 或 render final，内置预检。需要提前看风险才单独 check。交付当前有效审片页。技术问题查该版 report.md 与本地 logs/，返工查 docs/workflow.md。
 
