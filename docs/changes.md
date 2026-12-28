@@ -12,6 +12,7 @@
 - **兼容与限制**　旧工程沿用故事优先，默认关闭歌词。SRT 与普通逐行 LRC 只用本地材料，翻译须有原文并校对。只改字幕或音量回到 screen，配乐优先时换曲与调整音乐时间锚点回到 edit。
 - **验证**　17 项 Linux 测试通过，覆盖默认字段、四轨显示、导入与时间映射、候选音乐和审核回退。在浏览器检查竖屏审片和带时间码的意见导出。仍需 Windows、Mac 和真实长片验证。
 - **维护**　确立同一份云端手册与仓库变更记录的维护步骤，保留调整理由和验证范围。
+- **设计决定**　为避免功能增加后让新手承担更多配置，采用[最简设计原则](../AGENTS.md#设计原则)。参考 [OpenAI 的 Skill 编写建议](https://developers.openai.com/blog/rethinking-skills-and-prompts-for-gpt-6-astra)，按需加载指引。此次只更新约定。核对现有命令发现 `status` 输出文本，`render` 逐镜头打印进度，尚未统一为仅返回必要 JSON。
 
 ## 2026-12-28 · [697a3ad](https://github.com/arwenye/film-cut/commit/697a3ad) · 第一条可用工作流
 
