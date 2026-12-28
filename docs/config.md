@@ -1,6 +1,6 @@
 # 换一种剪法，保留自己的习惯
 
-想换个风格时，在仓库根目录告诉 Codex：
+通常只要说风格、时长、画幅或是否先选音乐。都可以省略。节奏、旁白等按需说明，排版、帧率和衰减等技术参数见下表。
 
 > 用散文电影的预设新建《岸边》。时长改成 3 分钟，画幅 4:3，保留长镜头的节奏。旁白只在开尾各说一句，其他沿用预设。先给我看看这部片子的参数。
 
@@ -26,7 +26,7 @@
 | `subtitle_size` | ASS 字幕字号 | `52` | 16–120 的整数，审片与成片按同一比例排版 | screen |
 | `duck_db` | 对白保护区内的配乐衰减 | `-12` | −60 至 0 dB，可含小数。0 表示不降低，越负越轻 | screen |
 | `music_priority` | 故事或配乐先行 | `"story_first"` | `story_first` 先剪故事，`bgm_first` 先确认配乐选段 | brief |
-| `music_sources` | 本片的选曲来源 | 空目录、空清单、空提示 | directory 指本地文件夹，playlist 是候选列表，prompt 记录这次的意图 | 配乐优先 edit，其余 screen |
+| `music_sources` | 本片的选曲来源 | 空目录、空清单、空提示 | directory 指本地文件夹，playlist 是候选列表，prompt 记录这次的意图 | 新审核中只改候选不返工 |
 | `lyrics_mode` | 歌词显示 | `"off"` | off 关闭、original 原文、translation 译文、bilingual 双语 | screen |
 | `translation_language` | 目标语言 | 简体中文 | 非空文字。由 Codex 按要求翻译已提供的文字，渲染器读取译文文件 | screen |
 | `caption_styles` | 共用样式及四轨分别调整 | 见 [四轨设置](music-captions.md) | base、dialogue、narration、lyrics、translation 内分别设置位置、字体、字号、颜色、偏移等 | screen |
@@ -38,7 +38,7 @@
 ### 预设与局部调整
 
 - **仓库根目录**　`default_preset` 选择新工程默认预设，出厂值为 `observational`。`defaults` 列出完整参数，`presets` 中每套预设只写要覆盖的值。`"observational": {}` 表示继承全部默认值。比如将 `defaults.fps` 改成 24，所有没有单独指定帧率的预设在下次新建时都会用 24。
-- **影片工程**　`preset` 记录预设来源。要切换整套参数，请用 `--preset`。运行 `py -3.12 -m filmcut projects/shore config` 查看这一部片实际采用的所有值。
+- **影片工程**　`preset` 记录预设来源。新建项目的 `init --preset` 套用整套模板，已有影片的 `config --preset` 只切换创作方向。运行 `py -3.12 -m filmcut projects/shore config` 查看这一部片实际采用的所有值。
 - **单镜头与单曲**　[镜头表和配乐表](timeline.md) 可分别覆盖 `framing` 与 `duck_db`。源片段、单镜头试色、音轨、保护区、曲目入点、拍点和歌词区间都随具体素材变化，填写在各自的剪辑单里。
 
 ## 从四套预设起步
@@ -65,15 +65,21 @@ py -3.12 -m filmcut projects/shore init --idea "岸边" --preset essay --duratio
 # 查看实际配置
 py -3.12 -m filmcut projects/shore config
 
-# 只预览换整套风格的效果，保留当前文件
+# 预览更换创作风格，保留个人设置
 py -3.12 -m filmcut projects/shore config --preset rhythm --dry-run
+
+# 只有希望重置全部参数时，先检查歌单、字幕等将发生的变化
+py -3.12 -m filmcut projects/shore config --full-preset rhythm --dry-run
 
 # 只微调时长与画幅，其余字段不变
 py -3.12 -m filmcut projects/shore config --duration 150s --aspect 16:9
 py -3.12 -m filmcut projects/shore status
 ```
 
-init 和 config 都支持 --style、--duration、--aspect、--framing、--fps、--config 和 --preset。--style 只改文字描述。--preset 会重新载入整套参数，建议先在 config 加 --dry-run 预览。时长可写 90、90s、3m 或 1.5h。
+- 只改一句描述用 `--style`，调整时长用 `--duration 90s`，也支持 3m、1.5h。局部配置优先于预设。
+- 已有影片用 `config --preset` 切换风格、节奏、镜头参考时长、色彩、旁白、配乐描述和转场。片长、画幅、帧率、构图、音乐优先级、歌单、歌词、字幕、衰减量不变。如只想借用一项节奏，用局部覆盖。
+- **迁移提醒**　此前在已有工程整套套用预设的脚本须改用 `config --full-preset 名称`。先加 `--dry-run` 核对，明确同意后去掉它才保存。已使用的曲目选段表与原片都不会被删除。
+- 修改和预览只返回变化字段与最早受影响的审核阶段。比如 `caption_styles.narration.color` 只涉及旁白颜色。没有变化时返回空的 changed。单独运行 `config` 可看完整值。历史审批沿用原版本的复核范围。
 
 ### 把几项改动留作下次复用
 

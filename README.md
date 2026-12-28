@@ -6,24 +6,17 @@
 
 [开始使用](docs/workflow.md) · [全部 18 项配置速查](docs/config.md#全部配置项) · [一场戏怎么剪](docs/director.md) · [剪辑单格式](docs/timeline.md) · [版本计划](docs/roadmap.md) · [开发记录](docs/changes.md)
 
-## 直接交给 Codex
+## 只用一句话
 
-把私有仓库克隆到连接硬盘的电脑，在 Codex 中打开仓库根目录。先读[安装与检查](docs/workflow.md)。将下方路径换成自己的一小批素材。
+在连接硬盘的电脑上打开仓库，按[首次安装](docs/workflow.md)检查工具。把下面的路径换成你的一小批素材。
 
-> $film-cut 帮我新建《第一场戏》试剪工程。原片在 E:\旅行\第一天，只读，工程放在 projects/pilot。现场声和画面主导，少量旁白，先不用音乐。请先问我想留住哪一刻，然后给我看素材表和两个开场方案。每次需要我决定时，只问一个具体问题。未获同意不要把素材发给外部服务。
+> 用 E:\旅行\第一天 的画面和现场声，剪 75 秒。想留住大家散场前那一刻。
 
-还没有素材时可以说：
-
-> $film-story 我想拍一个人最后一次关店。给我两种能在现场观察到的开场，列出要等的动作、要录的声音、需要事先征得谁的同意。
+之后直接说“把 B 机也加进来”“再看看另一首歌，别动已剪的版本”或“继续上次的剪辑”。Codex 根据当前任务调用 [film-cut](.agents/skills/film-cut/SKILL.md)，有取舍时再请你判断。
 
 ## 换风格或只调一项
 
-[根配置](config.json) 提供观察式纪录片、散文电影、情绪蒙太奇和竖屏人物短片四套预设。每部片在工程内保存独立的 config.json。可以直接说“沿用散文电影的节奏，改成 3 分钟，横屏 16:9，其他不变”，也能用命令传参。
-
-```powershell
-py -3.12 -m filmcut projects/shore init --preset essay --duration 3m --aspect 16:9
-py -3.12 -m filmcut projects/shore config --aspect 9:16 --dry-run
-```
+[根配置](config.json) 提供观察式纪录片、散文电影、情绪蒙太奇和竖屏人物短片四套预设。每部片在工程内保存独立的 config.json。可以直接说“沿用散文电影的节奏，改成 3 分钟，横屏 16:9，其他不变”，未提及的设置保持不变。新片可套用完整预设，已有影片默认保留歌单、字幕、画幅与时长。
 
 [查看预设、配置优先级、画幅和审核规则](docs/config.md)。时长和镜头节奏用于规划与检查，实际导出遵循已审剪辑单。
 
@@ -45,9 +38,10 @@ py -3.12 -m filmcut projects/shore config --aspect 9:16 --dry-run
 |rough 原声版|renders/版本/review.html|不听配乐，哪里还想多停一会儿？|
 |screen 声画版|同目录的审片页、SRT、技术报告|音乐与字幕是否抢走了人物？|
 
-每版审片页能跳镜头、暂停记意见、导出带时间和版本的 JSON。通过后按源素材和工程画幅重新渲染高清网络版，人工通看后再决定发布。工程只存在本地，GitHub 管代码和匿名任务。新工程在 projects/ 或仓库之外，记得单独备份。
+审片页可跳镜头和记意见，提示尚未导出的条数。关闭前请确认批注已下载。把文件交给 Codex 核对版本，也可以直接说时间码。通过后按源素材和工程画幅重新渲染高清网络版，人工通看后再决定发布。工程只存在本地，GitHub 管代码和匿名任务。新工程在 projects/ 或仓库之外，记得单独备份。
 
-## 七个可单独使用的技能
+<details>
+<summary>进阶索引 · 一个入口与六个专项 Skill</summary>
 
 |技能|负责|
 |---|---|
@@ -58,6 +52,8 @@ py -3.12 -m filmcut projects/shore config --aspect 9:16 --dry-run
 |[film-dialogue](.agents/skills/film-dialogue/SKILL.md)|现场声、配音、逐词复核与字幕|
 |[film-bgm](.agents/skills/film-bgm/SKILL.md)|授权曲库选段、节拍建议、歌词冲突与混音|
 |[film-deliver](.agents/skills/film-deliver/SKILL.md)|审片输出、返工、导出与技术检查|
+
+</details>
 
 ## 能力边界
 
