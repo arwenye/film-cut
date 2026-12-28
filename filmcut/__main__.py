@@ -2,7 +2,8 @@ import argparse
 import sys
 from pathlib import Path
 
-from .core import STAGES, decision, init, state, status
+from . import config
+from .core import STAGES, configure, decision, init, state, status
 from .edit import plan, transcribe
 from .media import inspect_range, relink, scan
 from .music import analyze
@@ -13,7 +14,12 @@ def main():
     parser = argparse.ArgumentParser(description="Film Cut · 纪录片审片工作台")
     parser.add_argument("project", type=Path, help="独立的影片工作目录")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("init", help="新建空项目").add_argument("--idea", default="")
+    cmd = commands.add_parser("init", help="新建空项目")
+    cmd.add_argument("--idea", default="")
+    config.options(cmd)
+    cmd = commands.add_parser("config", help="查看或更新本片配置")
+    config.options(cmd)
+    cmd.add_argument("--dry-run", action="store_true", help="只查看效果，不保存")
     commands.add_parser("status", help="检查进度与审批失效")
     cmd = commands.add_parser("scan", help="重建完整素材目录")
     cmd.add_argument("roots", nargs="*")
@@ -43,7 +49,9 @@ def main():
     if a.command != "init":
         state(p)
     if a.command == "init":
-        init(p, a.idea)
+        init(p, a.idea, config.resolve(a))
+    elif a.command == "config":
+        configure(p, config.resolve(a, p), a.dry_run)
     elif a.command == "scan":
         scan(p, a.roots, not a.fast)
     elif a.command == "status":
@@ -57,7 +65,7 @@ def main():
     elif a.command == "check":
         _, _, d, _, _ = plan(p, a.mix)
         print(
-            f"{d:.3f} s · 见 edit/checks.md"
+            f"{d:.3f} s · {config.describe(config.project(p))} · 见 edit/checks.md"
             + (" 和 edit/music-review.md" if a.mix else "")
         )
     elif a.command == "transcribe":

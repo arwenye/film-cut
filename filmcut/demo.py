@@ -3,13 +3,14 @@
 import sys
 from pathlib import Path
 
+from .config import template
 from .core import decision, ff, init, read, state, write
 from .media import scan
 from .render import render
 
 
 def example(p):
-    init(p, "审片练习 · 合成测试图与低电平噪声")
+    init(p, "审片练习 · 合成测试图与低电平噪声", {**template(), "target_seconds": 11})
     # init rejects any existing directory. No real project can be approved here.
     for i, pattern in enumerate(("testsrc2", "smptebars", "testsrc")):
         ff(
@@ -41,7 +42,7 @@ def example(p):
     ]
     write(
         p / "edit/timeline.json",
-        {"fps": 25, "shots": shots, "layers": [], "protect": []},
+        {"shots": shots, "layers": [], "protect": []},
     )
     for stage in ("brief", "select", "edit"):
         decision(p, stage, "仅自动测试图，模拟通过")

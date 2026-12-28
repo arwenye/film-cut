@@ -2,6 +2,7 @@ import importlib.util
 import re
 import sys
 
+from . import config
 from .core import check, num, read, run, stamp, state, write
 from .media import catalog
 from .music import music_notes
@@ -40,10 +41,16 @@ def region(data, item, kind):
     return r
 
 
-def plan(p, finish=False):
+def plan(p, finish=False, cfg=None):
+    cfg = config.project(p) if cfg is None else cfg
     data = catalog(p)
     tl = read(p / "edit/timeline.json")
-    fps = tl["fps"]
+    if "preset" in cfg and "fps" in tl:
+        check(
+            tl["fps"] == cfg["fps"],
+            "剪辑单 fps 与工程配置不一致，请核对整帧时长后删除 timeline.json 的 fps，使用工程帧率",
+        )
+    fps = tl.setdefault("fps", cfg["fps"])
     check(
         fps in (24, 25, 30, 50, 60) and type(fps) == int,
         "当前支持整数 24/25/30/50/60 fps",
@@ -68,6 +75,10 @@ def plan(p, finish=False):
                 and num(shot["audio_in"]) + shot["dur"] <= audio["duration"] + 0.001,
                 "外录或主机位声音不足",
             )
+        framing = shot.get("framing", cfg["framing"])
+        check(framing in ("pad", "crop"), "镜头 framing 仅支持 pad 或 crop")
+        if framing == "crop":
+            notes.append(f"镜头 {i + 1} 居中裁切，检查人物和画面边缘")
         grade = shot.get("grade", {})
         check(set(grade) <= {"brightness", "contrast", "saturation"}, "未知调色参数")
         num(grade.get("brightness", 0), -0.3, 0.3)
@@ -88,6 +99,15 @@ def plan(p, finish=False):
         frames += count
         cuts.append(frames / fps)
     total = frames / fps
+    if "target_seconds" in cfg:
+        target = cfg["target_seconds"]
+        lo, hi = cfg["shot_seconds"]
+        outside = sum(not lo <= shot["dur"] <= hi for shot in tl["shots"])
+        notes.insert(0, config.describe(cfg))
+        notes.insert(
+            1,
+            f"实际比目标{'长' if total >= target else '短'} {abs(total - target):.3f} 秒。镜头节奏参考 {lo:g}–{hi:g} 秒，{outside}/{len(tl['shots'])} 个镜头在区间外。仅提醒，不自动改动。",
+        )
     protect = []
     for a, b in tl.get("protect", []):
         check(0 <= num(a) < num(b) <= total, "保护区超出时间线")
@@ -115,8 +135,10 @@ def plan(p, finish=False):
                 notes.append(f"字幕 {a:.3f} s 阅读时间偏短，复听断句")
         for c in read(p / "edit/music.json")["cues"]:
             layer(c)
-            num(c.get("duck_db", -12), -60, 0)
+            num(c.get("duck_db", cfg["duck_db"]), -60, 0)
         cues = music_notes(p, data, total, cuts[:-1], protect)
+        for cue in cues:
+            cue.setdefault("duck_db", cfg["duck_db"])
     write(
         p / "edit/checks.md",
         f"# 技术预检 · {frames} 帧 · {total:.3f} s\n\n"

@@ -3,7 +3,7 @@ name: film-story
 description: 从一句话设计拍摄清单，或用真实素材做非虚构结构、情绪曲线、结构化分镜表及可执行剪辑单。适合少旁白的长短纪录片。
 ---
 
-读 docs/director.md、docs/timeline.md 和当前工程的 brief、selects。参考片得到授权后，记录开头何时交代地点、切换动机、景别变化、何时撤掉音乐与最后一个声音，结果写 references/analysis.md。只迁移方法。
+读 docs/director.md、docs/timeline.md 和当前工程的 config.json、brief、selects。用 style 和 pacing 给出两种结构取舍，按 target_seconds 分配章节预算。用 shot_seconds 检查节奏，对有意保留的长镜头注明理由。参考片得到授权后，记录开头何时交代地点、切换动机、景别变化、何时撤掉音乐与最后一个声音，结果写 references/analysis.md。只迁移方法。
 
 1. 用一句疑问组织观察，列已知事实、尚未证实的联系、不能误导性重组的动作。无素材时给能拍到的场景、远中近景各一个任务和环境声清单。
 2. 按事件而非文件名归类，优先完整的动作、关系发生变化的瞬间和有独特声音的镜头。给顺时和感受优先两种开场，指出各自牺牲的背景。不得虚构同期反应。

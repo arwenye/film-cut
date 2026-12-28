@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from filmcut.config import template
 from filmcut.core import current, decision, ff, init, read, state, write
 from filmcut.edit import plan, subtitles
 from filmcut.media import fingerprint, relink, scan, signature
@@ -15,7 +16,7 @@ class Workflow(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.p = Path(tmp.name) / "试剪 单元 '01"
-        init(self.p, "合成素材测试")
+        init(self.p, "合成素材测试", {**template(), "fps": 25, "aspect_ratio": "16:9"})
         self.edit = self.p / "edit"
 
     def test_relink(self):

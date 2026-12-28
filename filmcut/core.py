@@ -9,6 +9,8 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from . import config
+
 STAGES = {
     "brief": ("brief.md",),
     "select": ("edit/catalog.json", "edit/selects.md"),
@@ -118,7 +120,8 @@ def probe(p, path):
     )
 
 
-def init(p, idea):
+def init(p, idea, cfg=None):
+    cfg = config.template() if cfg is None else config.validate(cfg)
     check(not p.exists(), "项目目录已存在，请另取名称，或对旧项目运行 status")
     for folder in (
         "references",
@@ -133,6 +136,7 @@ def init(p, idea):
     ):
         (p / folder).mkdir(parents=True, exist_ok=True)
     write(p / ".gitignore", "*\n")
+    write(p / "config.json", cfg)
     write(
         p / "brief.md",
         f"""# {idea or "未命名影片"}
@@ -141,9 +145,8 @@ def init(p, idea):
 观众与观看场合：待定
 看完想留下的一个感受：待定
 不能公开的人、地点和声音：待核实
-形式：观察式纪录 Vlog，文艺、优雅。现场声优先，旁白按需。
-目标：约 20 分钟，先做一个能独立成立的 60–90 秒试剪。
-交付：暂定 16:9 SDR 网络放映，按主机位确定帧率。
+本片的风格、节奏、声音与交付参数见 [工程配置](config.json)。
+本片独有的叙事线索与需要破例的地方：待定
 """,
     )
     write(
@@ -169,22 +172,44 @@ def init(p, idea):
 |---|---|---|---|---|---|---|
 """,
     )
-    write(
-        p / "edit/timeline.json", {"fps": 25, "shots": [], "layers": [], "protect": []}
-    )
+    write(p / "edit/timeline.json", {"shots": [], "layers": [], "protect": []})
     write(p / "edit/music.json", {"cues": []})
     write(p / "edit/subtitles.srt", "")
     write(
         p / "edit/mix.md",
         "# 审片记录\n\n现场声、曲目授权与范围、对白可懂度、歌词冲突、字幕人名、肤色、隐私、交付规格：待核对\n",
     )
-    write(p / "state.json", {"approvals": {}, "renders": {}})
+    write(p / "state.json", {"approvals": {}, "renders": {}, "config_required": True})
     print(p)
+    print(config.describe(cfg))
 
 
 def state(p):
     check((p / "state.json").is_file(), "找不到项目 state.json，请核对项目路径")
     return read(p / "state.json")
+
+
+def configure(p, cfg, dry_run=False):
+    s = state(p)
+    before = config.project(p)
+    if cfg != before:
+        config.validate(cfg)
+        changed = [k for k in cfg if cfg[k] != before.get(k)]
+        print("变更项 " + "、".join(changed))
+        for stage in config.GROUPS:
+            if config.review_hash(before, stage) != config.review_hash(cfg, stage):
+                print(f"影响 {stage} 及后续审核")
+                break
+        if not dry_run:
+            folder = p / "history" / stamp()
+            if (p / "config.json").exists():
+                write(folder / "config-before.json", before)
+            write(folder / "config-after.json", cfg)
+            write(p / "config.json", cfg)
+            if not s.get("config_required"):
+                s["config_required"] = True
+                write(p / "state.json", s)
+    print(json.dumps(cfg, ensure_ascii=False, indent=2))
 
 
 def files(p, s, stage):
@@ -196,7 +221,10 @@ def files(p, s, stage):
         paths.append(rec["file"])
     if any(not (p / name).is_file() for name in paths):
         return None
-    return {name: digest(p / name) for name in paths}
+    result = {name: digest(p / name) for name in paths}
+    if sha := config.review_hash(config.project(p), stage):
+        result["config.json#" + stage] = sha
+    return result
 
 
 def current(p, s):
@@ -223,7 +251,12 @@ def status(p):
     s = state(p)
     now = current(p, s)
     pending = False
-    lines = ["# 审片台", f"\n当前阶段 **{now}**\n"]
+    lines = [
+        "# 审片台",
+        f"\n当前阶段 **{now}**\n",
+        config.describe(config.project(p)),
+        "",
+    ]
     for stage in STAGES:
         pending |= now == stage
         rec = s["approvals"].get(stage)
@@ -269,6 +302,8 @@ def decision(p, stage, note, undo=False):
         for name in STAGES[stage]:
             folder.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(p / name, folder / Path(name).name)
+        if (p / "config.json").is_file():
+            write(folder / "config.json", config.project(p))
         saved = s["renders"].get(stage)
         invalidate(s, stage)
         if saved:

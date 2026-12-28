@@ -1,0 +1,56 @@
+{
+  "default_preset": "observational",
+  "defaults": {
+    "target_seconds": 1200,
+    "aspect_ratio": "16:9",
+    "framing": "pad",
+    "fps": 25,
+    "subtitle_size": 52,
+    "duck_db": -12
+  },
+  "presets": {
+    "observational": {
+      "style": "观察式纪录片，文艺、优雅、克制",
+      "pacing": "等一个动作自然结束，保留人物反应与安静的空镜",
+      "shot_seconds": [4, 14],
+      "color": "先匹配机位，让肤色和自然光保持真实",
+      "narration": "现场原声和画面主导，只在必要处补一句旁白",
+      "music": "先听无配乐版，让环境声带出情绪，允许整场留白",
+      "transitions": "以硬切、视线衔接和声音先行为主"
+    },
+    "essay": {
+      "style": "散文电影，含蓄、疏离、有记忆感",
+      "target_seconds": 360,
+      "aspect_ratio": "4:3",
+      "pacing": "同一意象在不同时刻重现，用静物隔开段落",
+      "shot_seconds": [5, 12],
+      "color": "低饱和、保留暗部层次，比较同一地点的光线变化",
+      "narration": "第一人称片段式独白，留出听现场的间隔",
+      "music": "只在段落转折处引入，结尾回到现场声",
+      "transitions": "相似形状接切，跨时段可试淡黑"
+    },
+    "rhythm": {
+      "style": "情绪蒙太奇，明快、有张力",
+      "target_seconds": 90,
+      "pacing": "先建立空间，再逐步加快，高潮后用一个长镜头停住",
+      "shot_seconds": [1, 4],
+      "color": "强调冷暖对照，留意高光与肤色",
+      "narration": "以动作和声音传达内容，少用解说",
+      "music": "乐句引导段落，只让关键动作卡重拍，保护现场对白",
+      "transitions": "按运动方向或动作匹配硬切"
+    },
+    "portrait": {
+      "style": "竖屏人物短片，亲近、直接",
+      "target_seconds": 60,
+      "aspect_ratio": "9:16",
+      "subtitle_size": 60,
+      "duck_db": -16,
+      "pacing": "用人物的第一句话打开场景，在停顿处看手部细节",
+      "shot_seconds": [2, 6],
+      "color": "以人脸为基准，保留现场光的方向",
+      "narration": "让人物自己讲述，少用画外解释",
+      "music": "让位给人声，在动作段适量进入",
+      "transitions": "用连续原声连接人物和细节"
+    }
+  }
+}

@@ -46,12 +46,13 @@ python3.12 -m filmcut.demo
 
 ```powershell
 $P = "projects/pilot"
-py -3.12 -m filmcut $P init --idea "我想留住那天下午，大家还没散的时候"
+py -3.12 -m filmcut $P init --duration 75s --idea "我想留住那天下午，大家还没散的时候"
 py -3.12 -m filmcut $P status
 ```
 
 |位置|用途|
 |---|---|
+|config.json|[本片参数和审核影响](config.md)，可独立微调|
 |brief.md / project.md|创作方向与跨会话笔记|
 |references/|授权参考分析，注明来源|
 |raw/、music/|可选的本地输入目录，外接盘不必复制|
@@ -93,9 +94,9 @@ py -3.12 -m filmcut $P relink "E:\旅行" "F:\旅行"
 |---|---|
 |select|完成 selects.md，确认隐私、漏选和备用段落，再 approve select|
 |edit|完成 story.md 和 [timeline.json](timeline.md)，执行 check，审镜头表，再 approve edit|
-|rough|运行 render rough，先看无配乐、无字幕的 540p 版，满意再 approve rough|
+|rough|运行 render rough，先看无配乐、无字幕的低清版，满意再 approve rough|
 |screen|可选 transcribe，校对字幕和音乐，更新 mix.md，运行 check --mix 与 render screen。完整试听后 approve screen|
-|final|运行 render final，核对 1080p 输出、授权及报告，通看后人工决定是否发布|
+|final|运行 render final，核对实际画幅与输出、授权及报告，通看后人工决定是否发布|
 
 各操作前加 `py -3.12 -m filmcut $P`，approve 结尾加 `--note "本人意见"`。影片输出在新版本目录。每版审片页导出的意见要在关页前保存。把 JSON 交给 Codex 并说明“只改第二条，其余先讨论”。没有意见也无需上传任何文件。
 

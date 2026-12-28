@@ -3,7 +3,7 @@ name: film-dialogue
 description: 整理现场对白、配音与环境声，做 Whisper 转写、中文字幕断句、动态字幕及音画对齐复核。适用于少量旁白和真实人物对话。
 ---
 
-先读 docs/timeline.md。主轴为画面和同期声。先确认不加旁白能否看懂，只有画外才能传递的时间、内心或事实才建议一句。用导演提供的录音，经授权录制，避免替真实人物编话。
+先读 docs/timeline.md。按工程 config.json 中的 narration 决定旁白密度，结合 aspect_ratio 与 subtitle_size 审查断行。观察式预设先确认不加旁白能否看懂，只有画外才能传递的时间、内心或事实才建议一句。用导演提供的录音，经授权录制，避免替真实人物编话。
 
 - 剪辑阶段在 timeline 的 protect 标出成片上的关键话语、呼吸、脚步或互动。vo、sfx、ambience 图层按源起点和成片入点安放，不覆盖人物原声。音效须来源明确，不添加会改变事实的事件声。
 - rough 通过后，对无 BGM 版执行 `python -m filmcut P transcribe`（可选本地 Whisper），或导入与该版本同轴的 SRT。保留逐词 JSON。回听口音、人名、数字、地名。重叠讲话请人工确认说话者；无语音可留空。

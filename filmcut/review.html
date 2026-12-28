@@ -6,9 +6,9 @@
 *{box-sizing:border-box}body{margin:0;background:#131719;color:var(--ink);font:15px/1.6 system-ui,sans-serif}
 main{width:min(1360px,92%);margin:3vh auto}header,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
 header{padding:8px 0 20px;border-bottom:1px solid var(--rule)}h1{font:italic 32px Georgia,serif;margin:0}
-h2{font-size:16px;letter-spacing:.08em;font-weight:500;margin:0}small,label{color:var(--hint);font-size:13px}
+h2{font-size:16px;letter-spacing:.08em;font-weight:500;margin:0}small,label{overflow-wrap:anywhere;color:var(--hint);font-size:13px}
 .layout{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(260px,1fr);gap:3%;margin-top:28px}
-video{width:100%;background:black;aspect-ratio:16/9;display:block}button,input{font:inherit;color:inherit;background:#1f2527;border:1px solid var(--rule);border-radius:5px;padding:9px 12px}
+video{width:min(100%,calc(65vh * __RATIO__));height:auto;margin:0 auto;background:black;aspect-ratio:__RATIO__;display:block}button,input{font:inherit;color:inherit;background:#1f2527;border:1px solid var(--rule);border-radius:5px;padding:9px 12px}
 button{cursor:pointer}button:hover{border-color:var(--accent)}input{flex:1 1 160px;min-width:0}
 time,b{font:14px monospace;color:var(--accent)}#rail{display:flex;gap:3px;margin:12px 0 18px}#rail button{min-width:0;padding:0;height:14px;border-radius:1px;background:#50585a}#rail button.on,#save{background:var(--accent);color:#171a1b}
 #list{max-height:60vh;overflow:auto;margin-top:12px}#list button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--rule);border-radius:0;padding:16px 10px;overflow-wrap:anywhere}
@@ -19,6 +19,7 @@ li button{padding:2px 6px;margin-right:8px}#download:disabled{opacity:.45;cursor
 </style>
 <main>
 <header><h1>Film Cut <small>　/　审片室</small></h1><small id="version"></small></header>
+<small id="summary"></small>
 <div class="layout"><section>
 <video src="film.mp4" controls playsinline preload="metadata"></video>
 <div id="rail" aria-label="镜头位置"></div>
@@ -28,9 +29,10 @@ li button{padding:2px 6px;margin-right:8px}#download:disabled{opacity:.45;cursor
 </section><aside><div class="line"><h2>剪辑点</h2><small id="count"></small></div><div id="list"></div></aside></div>
 </main>
 <script>
-const {shots,version,fps}=__PAYLOAD__;
+const {shots,version,fps,summary}=__PAYLOAD__;
 const $=s=>document.querySelector(s), video=$('video'), input=$('input'), notes=[];
 $('#version').textContent=version;
+$('#summary').textContent=summary;
 $('#count').textContent=shots.length+' 镜头　·　'+fps+' fps';
 function clock(t){
  const ms=Math.round(t*1000);

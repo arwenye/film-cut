@@ -3,7 +3,7 @@ name: film-bgm
 description: 为现场声主导的纪录片从已授权本地曲库选段，设计留白、情绪转折、BPM 与节拍建议、歌词避让、换曲、音量及对白闪避。适合比较有无配乐或修改音乐切点。
 ---
 
-从仓库根读 docs/timeline.md。P 指工程。先核对 brief、story、timeline、catalog 和现有配乐表。保留无配乐版。
+从仓库根读 docs/timeline.md。P 指工程。先读工程 config.json 的 music、pacing 和 duck_db，单曲参数优先。再核对 brief、story、timeline、catalog 和现有配乐表。保留无配乐版。
 
 ## 选段
 1. 先闭眼听一遍。按段列成片时间、声音主角、要让观众注意的变化、音乐进入和撤离的理由。同期声足以承载变化的段落保持安静。不能听到素材时明确标为待试听。

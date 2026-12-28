@@ -3,7 +3,7 @@ name: film-ingest
 description: 只读盘点 Windows 外接盘、Mac 或多个相机目录，处理同名素材、重连、加密抽帧、场记与高光选段。用于整理素材和查找可用镜头。
 ---
 
-从仓库根读 docs/workflow.md 的盘点与重连说明。P 是工程路径。
+从仓库根读 docs/workflow.md 的盘点与重连说明。P 是工程路径。按工程 config.json 的风格、画幅和剪辑节奏标记候选镜头，特别注明需要二次构图的片段。
 
 - 询问或沿用授权的目录范围。按日期、地点、机位、事件建立逻辑分组，原始目录保持原状。先核对空间。调用 `python -m filmcut P scan "素材根" "录音根" "曲库根"`。重复 scan 总是传完整集合。若盘符变动先 relink。大型目录先 --fast。
 - 读 edit/catalog.json、edit/index.html 与 logs/scan.txt。列出数量、时长、缺声、方向、帧率、疑似 Log/HDR、疑似重复和无法读取项。相同 sample 只提示疑似，全文摘要相同也不删原件。创建日期可能是拷贝时间，不能单独当作拍摄顺序。
