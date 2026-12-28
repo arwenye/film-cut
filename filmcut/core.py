@@ -245,6 +245,10 @@ def stage_inputs(p, stage, cfg, *, legacy=False):
     if stage == "edit" and cfg.get("music_priority") == "bgm_first":
         paths.append(MUSIC)
     if stage == "screen":
+        from .motion import TRACK
+
+        if (p / TRACK).exists():
+            paths.append(TRACK)
         if (p / "edit/narration.srt").exists():
             paths.append("edit/narration.srt")
         mode = cfg.get("lyrics_mode", "off")
@@ -279,6 +283,11 @@ def input_hashes(p, stage, cfg, *, legacy=False):
     if any(not (p / name).is_file() for name in paths):
         return None
     result = {name: digest(p / name) for name in paths}
+    if stage == "screen":
+        from . import motion
+
+        if motion.TRACK in paths:
+            result["motion#engine"] = motion.version()
     if MUSIC in paths:
         cues = read(p / MUSIC)["cues"]
         if not legacy and (tracks := used_library(p, cues)):

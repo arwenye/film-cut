@@ -147,7 +147,7 @@ def inspect(shots, data, fps, protect):
     return notes
 
 
-def graph(shot, prev, nxt, data, fps, size_filters, *, hdr=False):
+def graph(shot, prev, nxt, data, fps, size_filters, *, hdr=False, paint=None):
     """Render one shot including its half of either adjacent transition."""
     inputs = []
     filters = []
@@ -231,13 +231,14 @@ def graph(shot, prev, nxt, data, fps, size_filters, *, hdr=False):
     if nb:
         piece(nxt, -b, nb, True, False, True)
     filters.append("".join(pieces) + f"concat=n={len(pieces)}:v=0:a=1[audio]")
+    picture = paint(inputs, filters, "picture") if paint else "picture"
     return [arg for src in inputs for arg in src] + [
         "-filter_complex_threads",
         1,
         "-filter_complex",
         ";".join(filters),
         "-map",
-        "[picture]",
+        f"[{picture}]",
         "-map",
         "[audio]",
     ]

@@ -57,7 +57,8 @@ py -3.12 -m filmcut $P status
 |references/|授权参考分析，注明来源|
 |raw/、music/|可选的本地输入目录，外接盘不必复制|
 |edit/|场记、结构、时间线、音乐与字幕|
-|hyperframes/|预留给章节标题等包装，当前不调用|
+|edit/motion.json|可选的[动态包装](motion.md)，草案另存，试映在 cache/motion/|
+|hyperframes/|旧预留目录，Remotion 不读写这里|
 |cache/、logs/|缩略图、转写、执行日志和异常|
 |renders/、history/|每次输出、历史审批和输入快照|
 |state.json、status.md|机器状态和运行 status 时生成的摘要|
@@ -102,7 +103,7 @@ py -3.12 -m filmcut $P relink "E:\旅行" "F:\旅行"
 |select|完成 selects.md，确认隐私、漏选和备用段落，再 approve select|
 |edit|完成 story.md 和 [timeline.json](timeline.md)，可按场景[统一机位和试色](color.md)、[试剪转场](transitions.md)，执行 check，审镜头表，再 approve edit|
 |rough|运行 render rough，先看无配乐、无字幕的低清版，满意再 approve rough|
-|screen|可选 transcribe，校对字幕和音乐，更新 mix.md，运行 render screen。需要提前看风险时才单独运行 check --mix。完整试听后 approve screen|
+|screen|可选 transcribe，校对字幕和音乐，按需[试映包装](motion.md)，更新 mix.md，运行 render screen。需要提前看风险时才单独运行 check --mix。完整试听后 approve screen|
 |final|运行 render final，按需选择[4K 与 HDR](delivery.md)，核对实际画幅、字幕、授权及报告，通看后决定是否发布|
 
 各操作前加 `py -3.12 -m filmcut $P`，approve 结尾加 `--note "本人意见"`。影片输出在新版本目录。每版审片页导出的意见要在关页前保存。把 JSON 交给 Codex 并说明“只改第二条，其余先讨论”。没有意见也无需上传任何文件。
@@ -134,7 +135,7 @@ status 只列当前步骤、上次通过的阶段和适用的入口。status.md 
 {"changed":{"target_seconds":90},"preview":true,"review_from":"brief"}
 ```
 
-本地 logs/commands.jsonl 记录外部命令与诊断，logs/render.jsonl 按版本记录镜头进度。render 内置预检和渲染后的输入复核。新版本审批只跟踪实际使用的曲目、相关歌词和设置。改候选歌单、目录或选曲提示不触发重审。配乐优先时换曲、移动入点回到 edit。修改混音、已用字幕、mix.md 回到 screen。旧批准凭据继续按旧规则验证，未重新确认前仍可能因曲库变化失效。素材本身的大小与修改时间在预检、审核和渲染时另查。
+本地 logs/commands.jsonl 记录外部命令与诊断，logs/render.jsonl 按版本记录镜头进度。render 内置预检和渲染后的输入复核。新版本审批只跟踪实际使用的曲目、相关歌词和设置。改候选歌单、目录或选曲提示不触发重审。配乐优先时换曲、移动入点回到 edit。修改混音、已用字幕、已采用包装、mix.md 回到 screen。旧批准凭据继续按旧规则验证，未重新确认前仍可能因曲库变化失效。素材本身的大小与修改时间在预检、审核和渲染时另查。
 
 ## 7　返工和安全
 

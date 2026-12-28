@@ -1,0 +1,12 @@
+{
+  "theme": "poem",
+  "accent": "#FFD299",
+  "cards": [
+    {"kind": "title", "at": 0, "dur": 3.6, "label": "沿 海 日 记   /   01", "title": "潮汐手记", "sub": "NOTES ON THE TIDE"},
+    {"kind": "place", "at": 4, "dur": 2.8, "label": "05:42   /   清 晨", "title": "北岬渔港", "sub": "东堤 · 灯塔以南"},
+    {"kind": "chapter", "at": 7.2, "dur": 3.2, "label": "第 一 章", "title": "等风的人", "sub": "BEFORE THE WIND"},
+    {"kind": "person", "at": 10.8, "dur": 2.8, "label": "人 物   /   01", "title": "林海生", "sub": "守塔人 · 在此生活了三十年"},
+    {"kind": "stat", "at": 14, "dur": 3.2, "label": "潮 位 观 测", "title": "清晨的潮差", "value": 2.6, "unit": " 米", "sub": "北岬站  /  示意数据"},
+    {"kind": "credits", "at": 17.6, "dur": 3.6, "label": "致 谢", "title": "给每一个等船的人", "sub": "FILM CUT   /   动态包装习作"}
+  ]
+}

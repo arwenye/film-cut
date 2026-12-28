@@ -20,3 +20,5 @@ __pycache__/
 *.cube
 *.srt
 .ruff_cache/
+
+node_modules/
