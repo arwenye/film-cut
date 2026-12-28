@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from . import captions, config, delivery, grading, joins
+from . import captions, config, delivery, grading, joins, motion
 from .core import (
     STAGES,
     check,
@@ -97,6 +97,7 @@ def segment(
     prev=None,
     nxt=None,
     tr=None,
+    paint=None,
 ):
     n = round(fps * shot["dur"])
     d = n / fps
@@ -108,36 +109,38 @@ def segment(
 
     joined = (prev and "transition" in prev) or (nxt and "transition" in shot)
     if joined:
-        args = joins.graph(shot, prev, nxt, data, fps, filters, hdr=bool(tr))
+        args = joins.graph(
+            shot, prev, nxt, data, fps, filters, hdr=bool(tr), paint=paint
+        )
     else:
         source = data[shot["id"]]
-        args = ["-ss", shot["in"], "-t", d, "-i", source["path"]]
+        inputs = [["-ss", shot["in"], "-t", d, "-i", source["path"]]]
         if "audio_id" in shot:
-            args += [
-                "-ss",
-                shot["audio_in"],
-                "-t",
-                d,
-                "-i",
-                data[shot["audio_id"]]["path"],
-            ]
+            inputs.append(
+                [
+                    "-ss",
+                    shot["audio_in"],
+                    "-t",
+                    d,
+                    "-i",
+                    data[shot["audio_id"]]["path"],
+                ]
+            )
             amap = "1:a:0"
         elif source["audio"]:
             amap = "0:a:0"
         else:
-            args += ["-f", "lavfi", "-t", d, "-i", "anullsrc=r=48000:cl=stereo"]
+            inputs.append(["-f", "lavfi", "-t", d, "-i", "anullsrc=r=48000:cl=stereo"])
             amap = "1:a:0"
         af = f"aresample=48000,asetpts=PTS-STARTPTS,volume={shot.get('db', 0)}dB,apad,atrim=end_sample={round(48000 * d)}"
-        args += [
-            "-map",
-            "0:V:0",
-            "-map",
-            amap,
-            "-vf",
-            ",".join(filters(shot, source)),
-            "-af",
-            af,
-        ]
+        vf = ",".join(filters(shot, source))
+        if paint:
+            graph = [f"[0:V:0]{vf}[picture]"]
+            stream = paint(inputs, graph, "picture")
+            maps = ["-filter_complex", ";".join(graph), "-map", f"[{stream}]"]
+        else:
+            maps = ["-map", "0:V:0", "-vf", vf]
+        args = [arg for src in inputs for arg in src] + maps + ["-map", amap, "-af", af]
     video = (
         delivery.encoder(tr)
         if tr
@@ -394,43 +397,63 @@ def render(p, stage, *, uhd=False, hdr=False):
     sources = [data[x["id"]] for x in tl["shots"]]
     has_hdr = any(x["transfer"] in delivery.CURVES for x in sources)
     tr = delivery.choose(p, tl["shots"], data, hdr)
-    rec709 = not tr and (uhd or has_hdr or any("color" in shot for shot in tl["shots"]))
+    fps = tl["fps"]
+    cards = motion.active(p, fps, d) if finish else []
+    rec709 = not tr and (
+        uhd or has_hdr or bool(cards) or any("color" in shot for shot in tl["shots"])
+    )
     folder = p / "renders" / (stamp() + "-" + stage)
     folder.mkdir()
-    fps = tl["fps"]
     w, h = config.size(cfg, final, uhd=uhd)
     listing = []
     notes = delivery.notes(tl["shots"], sources, w, h, cfg["framing"], uhd, tr, has_hdr)
-    for i, shot in enumerate(tl["shots"]):
-        name = f"{i:05}.mov"
-        with (p / "logs/render.jsonl").open("a", encoding="utf8") as log:
-            log.write(
-                json.dumps(
-                    {
-                        "version": folder.name,
-                        "shot": i + 1,
-                        "total": len(tl["shots"]),
-                        "id": shot["id"],
-                    }
-                )
-                + "\n"
-            )
-        segment(
-            p,
-            folder / name,
-            shot,
-            data,
-            fps,
-            w,
-            h,
-            final,
-            cfg["framing"],
-            rec709,
-            tl["shots"][i - 1] if i else None,
-            tl["shots"][i + 1] if i + 1 < len(tl["shots"]) else None,
-            tr,
+    if cards:
+        notes.append(
+            f"动态包装 {len(cards)} 处，已叠入画面。请检查人名、数据来源和字幕遮挡。"
         )
-        listing.append(f"file '{name}'\nduration {round(fps * shot['dur']) / fps:.9f}")
+        write(folder / "motion.json", config.load(p / motion.TRACK))
+    start = 0
+    with motion.frames(p, folder, cards, fps, d, w, h) as directory:
+        for i, shot in enumerate(tl["shots"]):
+            name = f"{i:05}.mov"
+            with (p / "logs/render.jsonl").open("a", encoding="utf8") as log:
+                log.write(
+                    json.dumps(
+                        {
+                            "version": folder.name,
+                            "shot": i + 1,
+                            "total": len(tl["shots"]),
+                            "id": shot["id"],
+                        }
+                    )
+                    + "\n"
+                )
+            n = round(fps * shot["dur"])
+            spans = list(motion.layers(cards, start, n))
+
+            def paint(inputs, graph, stream, spans=spans):
+                return motion.overlay(inputs, graph, stream, spans, directory, fps, tr)
+
+            segment(
+                p,
+                folder / name,
+                shot,
+                data,
+                fps,
+                w,
+                h,
+                final,
+                cfg["framing"],
+                rec709,
+                tl["shots"][i - 1] if i else None,
+                tl["shots"][i + 1] if i + 1 < len(tl["shots"]) else None,
+                tr,
+                paint if spans else None,
+            )
+            start += n
+            listing.append(
+                f"file '{name}'\nduration {round(fps * shot['dur']) / fps:.9f}"
+            )
     write(folder / "list.txt", "\n".join(listing) + "\n")
     ff(
         p,
@@ -501,6 +524,8 @@ def render(p, stage, *, uhd=False, hdr=False):
     spec = f"{w}×{h} · " + (f"HDR {delivery.CURVES[tr]}" if tr else "SDR")
     if final:
         item["delivery"] = spec
+        if cards:
+            item["files"]["motion.json"] = digest(folder / "motion.json")
         if tr:
             for pattern in ("*.srt", "*.ass"):
                 item["files"].update({x.name: digest(x) for x in folder.glob(pattern)})

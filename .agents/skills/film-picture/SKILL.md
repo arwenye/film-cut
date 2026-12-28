@@ -1,6 +1,6 @@
 ---
 name: film-picture
-description: 核对机位、构图，按参考画面试色，拆解、试剪或收藏转场。
+description: 核对机位、构图，按参考画面试色，试剪或收藏转场，制作片名、人物条与动态包装。
 ---
 
 按任务查 docs/timeline.md。先看动作、视线与画幅，单镜头可覆盖 framing。保护主声连续性，确认黑场与声桥有叙事动机。
@@ -14,3 +14,5 @@ description: 核对机位、构图，按参考画面试色，拆解、试剪或�
 转场查 docs/transitions.md。定位相邻镜头。参考视频用 transition study 看连续帧，区分运镜、遮挡与后期效果。用本片素材 preview，说明新增画面与被替换的声音。收藏用 save，只存参数。
 
 明确选定预览与操作后才采纳、恢复或收藏。剪辑单变更后复核 edit。
+
+动态包装查 docs/motion.md。粗剪通过后，保留已有条目，另存整轨草案，用 motion preview 对照。核对姓名、数据和字幕遮挡。明确选定后才 apply 或 restore，复核 screen。

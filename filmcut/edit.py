@@ -1,7 +1,7 @@
 import importlib.util
 import sys
 
-from . import captions, config, delivery, grading, joins
+from . import captions, config, delivery, grading, joins, motion
 from .core import check, num, read, run, stamp, state, write
 from .library import include_tracks
 from .media import catalog
@@ -142,8 +142,9 @@ def plan(p, finish=False, cfg=None, *, trial=None):
                 "配乐优先，审镜头表前请核对 edit/music-review.md 中的重拍与保护区"
             )
     if finish:
-        _, warnings = captions.tracks(p, cfg, cues, total)
+        events, warnings = captions.tracks(p, cfg, cues, total)
         notes.extend(warnings)
+        notes.extend(motion.warnings(motion.active(p, fps, total), fps, events, cfg))
     write(
         p / "edit/checks.md",
         f"# 技术预检 · {frames} 帧 · {total:.3f} s\n\n"

@@ -40,6 +40,12 @@
 
 [选曲与四轨字幕指南](docs/music-captions.md) · [可直接套用的 JSON](examples/music-first.json)
 
+## 加一点动态包装
+
+> 船离岸后再出片名，慢一点。守塔人开口时在左下角放姓名。先让我对照一下加字前后。
+
+[包装试映](docs/motion.md)提供片名、章节、人物、地点、动态数字和片尾。粗剪通过后，在同一帧按 1、2 对照，按方向键逐帧看。采用前不动正片。需要时再安装本地 Remotion，已有工程保持原样。[六种样式示例](examples/motion.json)
+
 ## 交付 4K 和 HDR
 
 > 导出一版 4K HDR，再留一版 4K SDR。先检查哪些素材可以保留 HDR。
@@ -54,7 +60,7 @@
 |select 素材筛选|edit/index.html、selects.md|有被错过的动作或不能用的画面吗？|
 |edit 结构|edit/story.md、timeline.json|镜头顺序改变了事情的真实含义吗？|
 |rough 原声版|renders/版本/review.html|不听配乐，哪里还想多停一会儿？|
-|screen 声画版|同目录的审片页、SRT、技术报告|音乐与字幕是否抢走了人物？|
+|screen 声画版|同目录的审片页、SRT、技术报告|音乐、字幕和包装是否抢走了人物？|
 
 审片页可跳镜头和记意见，提示尚未导出的条数。关闭前请确认批注已下载。把文件交给 Codex 核对版本，也可以直接说时间码。通过后按源素材和工程画幅重新渲染高清网络版，人工通看后再决定发布。工程只存在本地，GitHub 管代码和匿名任务。新工程在 projects/ 或仓库之外，记得单独备份。
 
@@ -66,7 +72,7 @@
 |[film-cut](.agents/skills/film-cut/SKILL.md)|一句话起步、续剪、审片与回退|
 |[film-ingest](.agents/skills/film-ingest/SKILL.md)|盘点、抽帧、外接盘重连与场记|
 |[film-story](.agents/skills/film-story/SKILL.md)|拍摄建议、结构、分镜、选择理由|
-|[film-picture](.agents/skills/film-picture/SKILL.md)|主声音轨、机位切换、参考调色与转场库|
+|[film-picture](.agents/skills/film-picture/SKILL.md)|主声音轨、机位切换、参考调色、转场与动态包装|
 |[film-dialogue](.agents/skills/film-dialogue/SKILL.md)|现场声、配音、逐词复核与字幕|
 |[film-bgm](.agents/skills/film-bgm/SKILL.md)|授权曲库选段、节拍建议、歌词冲突与混音|
 |[film-deliver](.agents/skills/film-deliver/SKILL.md)|审片输出、返工、导出与技术检查|
@@ -75,7 +81,7 @@
 
 ## 能力边界
 
-Python 3.11+ 标准库配合 FFmpeg、FFprobe 完成基础流程。Whisper 转写、librosa 测拍是可选项。镜头解读、音乐选择、同步点、事实和审美依靠导演与 Codex 共同确认。CLI 读取剪辑单执行，单独运行不会自动理解整盘视频。
+Python 3.11+ 标准库配合 FFmpeg、FFprobe 完成基础流程。Whisper 转写、librosa 测拍和 Remotion 包装为可选项。镜头解读、音乐选择、同步点、事实和审美依靠导演与 Codex 共同确认。CLI 读取剪辑单执行，单独运行不会自动理解整盘视频。
 
 目前面向整数帧率、六种画幅的 SDR 与 HDR、立体声网络放映。仅对图片建索引。未集成剪映草稿、自动多机位波形同步、专业调色、院线母版或外部生成 API。粗剪和成片每次重新编码，先评估磁盘和耗时。
 
