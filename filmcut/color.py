@@ -1,15 +1,14 @@
 """Reference analysis and non-destructive trials, one lighting setup at a time."""
 
 import json
-import re
-import shutil
 from pathlib import Path
 
 from . import config, grading
-from .core import check, data_hash, digest, ff, num, probe, read, stamp, write
+from .core import check, ff, num, probe, read, stamp, write
 from .edit import region
 from .media import IMAGE, VIDEO, catalog
 from .render import picture_filters
+from .trials import commit, context, set_layer
 
 
 def options(commands):
@@ -214,18 +213,6 @@ def describe(profile):
     ]
 
 
-def context(p, tl, cfg):
-    return data_hash([tl, cfg, digest(p / "edit/catalog.json")])
-
-
-def set_layer(shot, layer):
-    if layer is None:
-        shot.pop("color", None)
-    else:
-        grading.validate(layer)
-        shot["color"] = layer
-
-
 def compare_clip(p, folder, number, shot, source, cfg, variants, first):
     fps = cfg["fps"]
     frames = round(shot["dur"] * fps)
@@ -241,7 +228,7 @@ def compare_clip(p, folder, number, shot, source, cfg, variants, first):
     for label, mode in zip("abc", ("before", "match", "look")):
         part = {**shot, "dur": length / fps}
         part.pop("fade_black", None)
-        set_layer(part, variants[mode])
+        set_layer(part, "color", variants[mode], grading.validate)
         filters = picture_filters(
             folder, part, source, fps, width, height, cfg["framing"], rec709=True
         )
@@ -361,49 +348,15 @@ def preview(p, folder, a, reference, warnings):
     return clips, profiles
 
 
-def commit(p, trial, stage):
-    check(
-        re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{6}", trial), "请提供本工程返回的试色编号"
-    )
-    folder = p / "cache/color" / trial
-    trial_data = read(folder / "trial.json")
-    variants = trial_data["variants"]
-    path = p / "edit/timeline.json"
-    tl = read(path)
-    before = digest(path)
-    possible = {"before", "match", "look"}
-    changed = 0
-    for number, choices in variants.items():
-        check(1 <= int(number) <= len(tl["shots"]), "镜头数量已变，请重新预览")
-        shot = tl["shots"][int(number) - 1]
-        changed += choices[stage] != shot.get("color")
-        possible = {k for k in possible if choices[k] == shot.get("color")}
-        set_layer(shot, choices["before"])
-    check(
-        possible and context(p, tl, config.project(p)) == trial_data["context"],
-        "镜头、配置或素材表已变，旧试色不可套用。请重新预览",
-    )
-    catalog(p)
-    if stage in possible:
-        return {"changed": 0}
-    for number, choices in variants.items():
-        set_layer(tl["shots"][int(number) - 1], choices[stage])
-    check(digest(path) == before, "镜头表已改变，请重新预览")
-    backup = p / "history" / stamp()
-    backup.mkdir()
-    shutil.copyfile(path, backup / "timeline.json")
-    write(backup / "color.json", {"trial": trial, "stage": stage})
-    write(path, tl)
-    return {
-        "changed": changed,
-        "review_from": "edit",
-        "backup": backup.relative_to(p).as_posix(),
-    }
-
-
 def color(p, a):
     if a.action in ("apply", "restore"):
-        return commit(p, a.trial, "before" if a.action == "restore" else a.stage)
+        return commit(
+            p,
+            "color",
+            a.trial,
+            "before" if a.action == "restore" else a.stage,
+            grading.validate,
+        )
     folder = p / "cache/color" / stamp()
     folder.mkdir(parents=True)
     warnings = set()

@@ -1,0 +1,263 @@
+"""Synthetic cameras, steady test noise and an isolated personal library."""
+
+import copy
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from array import array
+from pathlib import Path
+
+from filmcut import grading, joins
+from filmcut.core import current, decision, digest, ff, init, probe, read, state, write
+from filmcut.media import scan
+from filmcut.render import render
+from filmcut.transition import estimate
+
+
+def frames(path):
+    raw = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            path,
+            "-vf",
+            "scale=1:1",
+            "-pix_fmt",
+            "rgb24",
+            "-f",
+            "rawvideo",
+            "-",
+        ]
+    )
+    return list(zip(raw[::3], raw[1::3], raw[2::3]))
+
+
+def audio(path):
+    data = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-v",
+            "error",
+            "-i",
+            path,
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "48000",
+            "-f",
+            "s16le",
+            "-",
+        ]
+    )
+    return array("h", data)
+
+
+def level(sound, t):
+    return sum(map(abs, sound[round(t * 48000) : round((t + 0.05) * 48000)])) / 2400
+
+
+class Transitions(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.p = self.home / "试镜 'two"
+        init(self.p, "接点")
+        self.tl = self.p / "edit/timeline.json"
+
+    def cli(self, *args, fail=False, project=None):
+        result = subprocess.run(
+            [sys.executable, "-m", "filmcut", project or self.p, "transition", *args],
+            capture_output=True,
+            check=False,
+            encoding="utf8",
+            env={**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+        if fail:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(result.stdout)
+            self.assertNotIn("Traceback", result.stderr)
+            return result.stderr
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(result.stderr)
+        self.assertEqual(len(result.stdout.splitlines()), 1)
+        return json.loads(result.stdout)
+
+    def scene(self):
+        for i, c in enumerate(["red", "blue", "green"]):
+            ff(
+                self.p,
+                "-f",
+                "lavfi",
+                "-i",
+                f"color={c}:s=320x180:r=25:d=3",
+                "-f",
+                "lavfi",
+                "-i",
+                f"anoisesrc=d=3:r=48000:a={0.12 if i == 1 else 0.005}:seed=4",
+                "-c:v",
+                "libx264",
+                "-c:a",
+                "pcm_s16le",
+                self.p / f"raw/{i}.mov",
+            )
+        scan(self.p, [], False)
+        shots = [
+            {"id": k, "in": 1, "dur": 1, "why": "fixture"}
+            for k in read(self.p / "edit/catalog.json")
+        ]
+        write(self.tl, {"shots": shots})
+        return shots
+
+    def test_direction_and_ambiguous_reference(self):
+        # Alternating stripes distinguish a moving picture from a stationary wipe.
+        a = bytes(20 + ((x // 8) % 2) * 55 for x in range(256) for _ in range(3))
+        b = bytes(140 + ((x // 11) % 2) * 90 for x in range(256) for _ in range(3))
+        seq = [(a[k * 3 :] + b[: k * 3]) * 144 for k in range(0, 257, 32)]
+        self.assertEqual(estimate(seq), "slideleft")
+        self.assertEqual(estimate(list(reversed(seq))), "slideright")
+        self.assertIsNone(estimate([seq[0]] * 12))
+
+    def test_reference_and_personal_library(self):
+        b = self.p / "references/dip.mov"
+        ff(
+            self.p,
+            "-f",
+            "lavfi",
+            "-i",
+            "color=white:s=320x180:r=25:d=1,drawbox=color=black:t=fill:enable='between(t,0.32,0.68)'",
+            "-c:v",
+            "libx264",
+            b,
+        )
+        result = self.cli("study", b, "--start", "0", "--end", "1")
+        self.assertTrue((self.p / result["sheet"]).is_file())
+        self.assertIn("淡黑", result["hint"])
+        self.assertEqual(result["samples"], 12)
+        self.cli("study", b, "--start", "0", "--end", "9", fail=True)
+        saved = self.cli(
+            "save", "入夜", "--effect", "black", "--seconds", "0.6", "--sound", "j"
+        )
+        other = self.home / "second"
+        init(other, "另一个工程")
+        self.assertEqual(
+            self.cli("list", project=other)["saved"]["入夜"], saved["recipe"]
+        )
+        self.cli("save", "入夜", "--effect", "white", fail=True)
+        self.cli("save", "x", "--effect", "fade;movie=bad", fail=True)
+        self.cli("save", "x", "--effect", "fade", "--seconds", "nan", fail=True)
+        self.cli("save", "x", "--trial", "../fake", fail=True)
+        self.assertNotIn(
+            str(self.p), (self.home / ".filmcut/transitions.json").read_text()
+        )
+
+    def test_one_dip_only_and_restore(self):
+        self.scene()
+        for stage in ("brief", "select", "edit"):
+            decision(self.p, stage, "合成")
+        before = read(self.tl)
+        receipts = state(self.p)
+        self.cli("save", "入夜", "--effect", "black")
+        result = self.cli("preview", "1", "--preset", "入夜")
+        folder = (self.p / result["review"]).parent
+        self.assertTrue((folder / "index.html").is_file())
+        self.assertEqual(state(self.p), receipts)
+        self.assertEqual(read(self.tl), before)
+        old = frames(folder / "before.mp4")
+        new = frames(folder / "after.mp4")
+        self.assertEqual(len(new), 50)
+        self.assertGreater(old[25][2], 240)
+        self.assertLess(max(new[25]), 5)
+        self.assertGreater(new[0][0], 240)
+        self.assertGreater(new[-1][2], 240)
+        self.assertEqual(audio(folder / "before.mp4"), audio(folder / "after.mp4"))
+        t = result["trial"]
+        applied = self.cli("apply", t)
+        self.assertEqual(current(self.p, state(self.p)), "edit")
+        self.assertEqual(read(self.p / applied["backup"] / "timeline.json"), before)
+        self.assertEqual(read(self.tl)["shots"][1:], before["shots"][1:])
+        self.assertEqual(self.cli("apply", t), {"changed": 0})
+        self.cli("restore", t)
+        self.assertEqual(read(self.tl), before)
+        before["shots"].reverse()
+        write(self.tl, before)
+        self.assertIn("重新预览", self.cli("apply", t, fail=True))
+
+    def test_centered_overlaps_sound_and_color(self):
+        shots = self.scene()
+        shots[0]["color"] = {
+            "version": 1,
+            "match": grading.NEUTRAL,
+            "look": {**grading.NEUTRAL, "sat": 0.94},
+        }
+        write(self.tl, {"shots": shots})
+        res = self.cli(
+            "preview", "1", "--effect", "fade", "--sound", "j", "--audio-seconds", ".2"
+        )
+        self.cli("apply", res["trial"])
+        self.cli("save", "进门", "--trial", res["trial"])
+        self.assertEqual(self.cli("list")["saved"]["进门"]["sound"], "j")
+        self.home.joinpath(".filmcut/transitions.json").unlink()
+        res = self.cli(
+            "preview",
+            "2",
+            "--effect",
+            "slideleft",
+            "--sound",
+            "l",
+            "--audio-seconds",
+            ".2",
+        )
+        self.cli("apply", res["trial"])
+        for st in ("brief", "select", "edit"):
+            decision(self.p, st, "合成")
+        film = (self.p / render(self.p, "rough")["review"]).with_name("film.mp4")
+        pixels = frames(film)
+        self.assertEqual(len(pixels), 75)
+        self.assertTrue(95 < pixels[25][0] < 152 and 105 < pixels[25][2] < 152)
+        self.assertGreater(pixels[50][1], 30)
+        self.assertGreater(pixels[50][2], 80)
+        sound = audio(film)
+        self.assertGreater(level(sound, 0.9), 8 * level(sound, 0.6))
+        self.assertGreater(level(sound, 2.1), 8 * level(sound, 2.4))
+        self.assertEqual(probe(self.p, film)["streams"][0]["color_primaries"], "bt709")
+        self.assertEqual(read(self.tl)["shots"][0]["color"], shots[0]["color"])
+        decision(self.p, "rough", "合成")
+        write(self.p / "edit/subtitles.srt", "1\n00:00:00,900 --> 00:00:01,300\nA\n")
+        render(self.p, "screen")
+        decision(self.p, "screen", "合成")
+        final = (self.p / render(self.p, "final")["review"]).with_name("film.mp4")
+        stream = probe(self.p, final)["streams"][0]
+        self.assertEqual(
+            (stream["width"], stream["height"], stream["nb_frames"]), (1920, 1080, "75")
+        )
+        self.assertGreater(level(audio(final), 0.9), 8 * level(sound, 0.6))
+
+    def test_guard_handles_protected_sound_and_neighbors(self):
+        shots = self.scene()
+        shots[1]["in"] = 0
+        write(self.tl, {"shots": shots})
+        for i, kind in [("1", "fade"), ("0", "cut"), ("3", "black")]:
+            self.cli("preview", i, "--effect", kind, fail=True)
+        self.assertIn("余量", self.cli("preview", "1", "--sound", "j", fail=True))
+        write(self.tl, {"shots": shots, "protect": [[1.1, 1.3]]})
+        before = digest(self.tl)
+        self.assertIn("保护区", self.cli("preview", "1", "--sound", "l", fail=True))
+        self.assertEqual(digest(self.tl), before)
+        other = copy.deepcopy(shots)
+        for i, kind in enumerate(("l", "j")):
+            other[i]["transition"] = {
+                "to": [other[i + 1]["id"], other[i + 1]["in"]],
+                "recipe": {**joins.CUT, "sound": kind, "audio_seconds": 0.65},
+            }
+        with self.assertRaisesRegex(ValueError, "相撞"):
+            joins.inspect(other, read(self.p / "edit/catalog.json"), 25, [])
+        other[1]["in"] = 0.7
+        with self.assertRaisesRegex(ValueError, "右侧"):
+            joins.inspect(other, read(self.p / "edit/catalog.json"), 25, [])

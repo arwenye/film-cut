@@ -26,6 +26,12 @@
 
 [试色室](docs/color.md)接受本地截图或参考视频。用同一帧比较当前版、统一机位、参考风格。只想统一不同设备的颜色也可以。试色不改原片和剪辑单，采纳后可以恢复。第一版适合已确认的 SDR 素材。
 
+## 把喜欢的转场存起来
+
+> 参考第 8 秒的推镜。在这两个镜头间试一次，下一场街声提前 0.3 秒。喜欢的话，我会叫你存成「末班车」。
+
+[转场与个人库](docs/transitions.md)支持局部参考拆解、21 种画面接法、声音先入或晚退。同一位置切换两版，收藏和采纳可以分开。下次直接说“试一下末班车”。
+
 ## 先定故事还是先选歌
 
 默认 `story_first` 可以先靠原声剪好故事。切换到 `bgm_first` 时，先选本地音乐、定乐句和切点。粗剪审片页可在原声和配乐试听之间切换。歌词、译文、对白、旁白有独立位置和样式。
@@ -54,7 +60,7 @@
 |[film-cut](.agents/skills/film-cut/SKILL.md)|一句话起步、续剪、审片与回退|
 |[film-ingest](.agents/skills/film-ingest/SKILL.md)|盘点、抽帧、外接盘重连与场记|
 |[film-story](.agents/skills/film-story/SKILL.md)|拍摄建议、结构、分镜、选择理由|
-|[film-picture](.agents/skills/film-picture/SKILL.md)|主声音轨、机位切换、衔接与参考调色|
+|[film-picture](.agents/skills/film-picture/SKILL.md)|主声音轨、机位切换、参考调色与转场库|
 |[film-dialogue](.agents/skills/film-dialogue/SKILL.md)|现场声、配音、逐词复核与字幕|
 |[film-bgm](.agents/skills/film-bgm/SKILL.md)|授权曲库选段、节拍建议、歌词冲突与混音|
 |[film-deliver](.agents/skills/film-deliver/SKILL.md)|审片输出、返工、导出与技术检查|
