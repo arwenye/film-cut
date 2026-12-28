@@ -240,14 +240,16 @@ def shortlist(picks, limit):
     return sorted(first + more, key=lambda r: r["score"] <= 1)[:limit]
 
 
-def preview(p, cache, pick, src):
-    dst = cache / (data_hash([pick["in"], pick["dur"]]) + ".mp4")
+def preview(p, cache, pick, src, fps):
+    dst = cache / (data_hash([2, pick["in"], pick["dur"], fps]) + ".mp4")
     if not dst.is_file():
-        filters = (
-            delivery.review_filters(src)
-            if src.get("transfer") in delivery.CURVES
-            else []
-        )
+        # A seek between two frames can otherwise delay the first image by a frame.
+        filters = [
+            f"fps={fps}:start_time=0",
+            f"trim=end_frame={round(pick['dur'] * fps)}",
+        ]
+        if src.get("transfer") in delivery.CURVES:
+            filters.extend(delivery.review_filters(src))
         filters.extend(
             [
                 "scale=640:640:force_original_aspect_ratio=decrease:force_divisible_by=2",
@@ -420,7 +422,7 @@ def execute(p, args):
     for item in highlights:
         key = item["id"]
         try:
-            item["preview"] = preview(p, caches[key], item, data[key])
+            item["preview"] = preview(p, caches[key], item, data[key], cfg["fps"])
         except (OSError, ValueError) as error:
             record(id=key, error=str(error))
             issues.append(f"{key} 第 {item['scene']} 镜预览失败，请查原片")

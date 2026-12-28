@@ -109,6 +109,12 @@ class Scenes(unittest.TestCase):
             self.assertGreater(pick["in"] + pick["dur"], when)
             streams = probe(p, page.parent / pick["preview"])["streams"]
             self.assertEqual([s["codec_name"] for s in streams], ["h264", "aac"])
+            self.assertEqual(int(streams[0]["nb_frames"]), round(25 * pick["dur"]))
+            for stream in streams:
+                self.assertEqual(float(stream["start_time"]), 0)
+                self.assertAlmostEqual(
+                    float(stream["duration"]), pick["dur"], delta=0.002
+                )
         self.assertEqual(len(self.run_scenes(limit=1)[1]["highlights"]), 1)
         self.assertEqual(len(self.run_scenes(a["id"], a["id"])[1]["sources"]), 1)
 
