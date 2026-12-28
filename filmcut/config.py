@@ -186,8 +186,10 @@ def review_hash(cfg, stage, *, legacy=False):
     return hashlib.sha256(json.dumps(subset, sort_keys=True).encode()).hexdigest()
 
 
-def size(cfg, final=True):
+def size(cfg, final=True, *, uhd=False):
     w, h = SIZES[cfg["aspect_ratio"]]
+    if final and uhd:
+        return (3840, 1606) if cfg["aspect_ratio"] == "2.39:1" else (2 * w, 2 * h)
     # H.264 4:2:0 requires even dimensions. Keep exact ratios in the proxies.
     if final:
         return w, h

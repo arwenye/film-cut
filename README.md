@@ -40,6 +40,12 @@
 
 [选曲与四轨字幕指南](docs/music-captions.md) · [可直接套用的 JSON](examples/music-first.json)
 
+## 交付 4K 和 HDR
+
+> 导出一版 4K HDR，再留一版 4K SDR。先检查哪些素材可以保留 HDR。
+
+[交付指南](docs/delivery.md)支持分别选择 4K 和 HDR。普通屏幕先看 SDR 审片版。审核通过后，HDR 成片从原片保留 PQ 或 HLG，提供可选字幕轨。每版保存在独立目录。
+
 ## 导演什么时候看
 
 |审核点|你能打开的东西|最重要的问题|
@@ -71,6 +77,6 @@
 
 Python 3.11+ 标准库配合 FFmpeg、FFprobe 完成基础流程。Whisper 转写、librosa 测拍是可选项。镜头解读、音乐选择、同步点、事实和审美依靠导演与 Codex 共同确认。CLI 读取剪辑单执行，单独运行不会自动理解整盘视频。
 
-目前面向整数帧率、六种画幅的 SDR、立体声网络放映。仅对图片建索引。未集成剪映草稿、自动多机位波形同步、专业调色、院线母版或外部生成 API。粗剪和成片每次重新编码，先评估磁盘和耗时。
+目前面向整数帧率、六种画幅的 SDR 与 HDR、立体声网络放映。仅对图片建索引。未集成剪映草稿、自动多机位波形同步、专业调色、院线母版或外部生成 API。粗剪和成片每次重新编码，先评估磁盘和耗时。
 
 流程参考 [vlog-cut](https://github.com/hahadu4520/vlog-cut) 的分段审核和 [vlog-jianying-one-stop](https://github.com/iamcrisiloveyoutoo-commits/vlog-jianying-one-stop/blob/main/references/bgm-auto.md) 的无配乐版与对白保护思路。工程代码和技能独立编写，运行不需要安装这两个项目。

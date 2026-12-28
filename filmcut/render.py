@@ -1,9 +1,9 @@
-"""Frame-quantized, local SDR renders. Work in unique folders, never overwrite a cut."""
+"""Frame-quantized, local renders. Work in unique folders, never overwrite a cut."""
 
 import json
 from pathlib import Path
 
-from . import captions, config, grading, joins
+from . import captions, config, delivery, grading, joins
 from .core import (
     STAGES,
     check,
@@ -22,7 +22,9 @@ from .core import (
 from .edit import plan
 
 
-def picture_filters(folder, shot, source, fps, width, height, framing, rec709=False):
+def picture_filters(
+    folder, shot, source, fps, width, height, framing, rec709=False, tr=None
+):
     """Shared by short colour comparisons and every resolution of the approved film."""
     n = round(fps * shot["dur"])
     crop = shot.get("framing", framing) == "crop"
@@ -35,7 +37,14 @@ def picture_filters(folder, shot, source, fps, width, height, framing, rec709=Fa
     scale = f"scale={width}:{height}:force_original_aspect_ratio={mode}:force_divisible_by=2"
     vf = [f"fps={fps}"]
     eq = grading.equalizer(shot)
-    if "color" in shot and any(
+    native = source.get("transfer") in delivery.CURVES
+    if native:
+        if tr:
+            vf += delivery.hdr_filters(source, tr, scale)
+        else:
+            vf += delivery.review_filters(source) + [scale]
+        vf += [geometry, "setsar=1"]
+    elif "color" in shot and any(
         shot["color"][k] != grading.NEUTRAL for k in ("match", "look")
     ):
         # Convert before padding so the look can never tint generated black bars.
@@ -50,14 +59,20 @@ def picture_filters(folder, shot, source, fps, width, height, framing, rec709=Fa
             "setsar=1",
         ]
     else:
-        if rec709:
+        if rec709 or tr:
             # Concatenated shots share one output matrix, even if only one has a look.
             scale += grading.scale_options(source, rgb=False)
-        vf += [scale, geometry, "setsar=1", "format=yuv420p", *eq]
-    if rec709:
+        vf += [scale, geometry, "setsar=1"]
+        if not tr or eq:
+            vf += ["format=yuv420p", *eq]
+    if tr:
+        if not native:
+            vf += delivery.promote(tr)
         vf.append(
-            "setparams=range=limited:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
+            f"setparams=range=limited:color_primaries=bt2020:color_trc={tr}:colorspace=bt2020nc"
         )
+    elif rec709:
+        vf.append(delivery.REC709)
     fade = shot.get("fade_black", 0)
     if fade:
         vf.extend([f"fade=t=in:d={fade}", f"fade=t=out:st={n / fps - fade}:d={fade}"])
@@ -81,18 +96,19 @@ def segment(
     rec709=False,
     prev=None,
     nxt=None,
+    tr=None,
 ):
     n = round(fps * shot["dur"])
     d = n / fps
 
     def filters(part, source):
         return picture_filters(
-            dst.parent, part, source, fps, width, height, framing, rec709
+            dst.parent, part, source, fps, width, height, framing, rec709, tr
         )
 
     joined = (prev and "transition" in prev) or (nxt and "transition" in shot)
     if joined:
-        args = joins.graph(shot, prev, nxt, data, fps, filters)
+        args = joins.graph(shot, prev, nxt, data, fps, filters, hdr=bool(tr))
     else:
         source = data[shot["id"]]
         args = ["-ss", shot["in"], "-t", d, "-i", source["path"]]
@@ -122,16 +138,23 @@ def segment(
             "-af",
             af,
         ]
+    video = (
+        delivery.encoder(tr)
+        if tr
+        else [
+            "-c:v",
+            "libx264",
+            *(grading.SIGNAL_709 if rec709 else []),
+            "-crf",
+            15 if final else 20,
+            "-preset",
+            "veryfast",
+        ]
+    )
     ff(
         p,
         *args,
-        "-c:v",
-        "libx264",
-        *(grading.SIGNAL_709 if rec709 else []),
-        "-crf",
-        15 if final else 20,
-        "-preset",
-        "veryfast",
+        *video,
         "-c:a",
         "pcm_s16le",
         "-ac",
@@ -146,6 +169,12 @@ def segment(
         cwd=dst.parent,
     )
     stream, audio = probe(p, dst)["streams"][:2]
+    if tr:
+        check(
+            stream.get("pix_fmt") == delivery.PIXEL
+            and stream.get("color_transfer") == tr,
+            "HDR 分段信号异常",
+        )
     if joined:
         check(
             abs(float(audio["duration"]) - d) <= 0.00005,
@@ -174,7 +203,21 @@ def duck(protect, amount):
     return f"volume='{expr}':eval=frame"
 
 
-def mix(p, folder, data, layers, cues, protect, d, caption, final, output="film.mp4"):
+def mix(
+    p,
+    folder,
+    data,
+    layers,
+    cues,
+    protect,
+    d,
+    caption,
+    final,
+    output="film.mp4",
+    *,
+    tr=None,
+    rec709=False,
+):
     args = ["-i", "picture.mov"]
     graph = []
     for i, c in enumerate([*layers, *cues], 1):
@@ -217,10 +260,24 @@ def mix(p, folder, data, layers, cues, protect, d, caption, final, output="film.
             "veryfast",
             "-crf",
             16 if final else 20,
+            *(grading.SIGNAL_709 if rec709 else []),
         ]
-        if caption
+        if caption and not tr
         else ["-c:v", "copy"]
     )
+    if tr:
+        video += ["-tag:v", "hvc1"]
+        # Preserve HDR pixels and supply independently selectable text tracks.
+        if caption:
+            for j, track in enumerate(sorted(folder.glob("*.srt"))):
+                args += ["-i", track.name]
+                video += [
+                    "-map",
+                    f"{count + 1 + j}:s:0",
+                    f"-metadata:s:s:{j}",
+                    f"handler_name={track.stem}",
+                ]
+            video += ["-c:s", "mov_text", "-disposition:s", "0"]
     ff(
         p,
         *args,
@@ -246,7 +303,7 @@ def mix(p, folder, data, layers, cues, protect, d, caption, final, output="film.
     )
 
 
-def qc(p, folder, total, fps, w, h):
+def qc(p, folder, total, fps, w, h, tr, rec709, notes):
     movie = folder / "film.mp4"
     info = probe(p, movie)
     v, a = info["streams"][:2]
@@ -260,6 +317,14 @@ def qc(p, folder, total, fps, w, h):
         check(
             abs(float(s["duration"]) - total) <= max(1 / fps, 0.03),
             "输出时长误差超过容差",
+        )
+    delivery.verify(v, a, fps, tr, rec709)
+    if tr:
+        subs = [x for x in info["streams"] if x["codec_type"] == "subtitle"]
+        check(
+            len(subs) == len(list(folder.glob("*.srt")))
+            and all(x["codec_name"] == "mov_text" for x in subs),
+            "HDR 字幕轨数量或格式错误",
         )
     # loudnorm normally prints to stderr. Use ffprobe on a lavfi meter instead.
     stats = run(
@@ -287,11 +352,15 @@ def qc(p, folder, total, fps, w, h):
         loudness, linear = rows[-1]
         peak = round(20 * math.log10(max(1e-9, float(linear))), 2)
     write(folder / "probe.json", info)
+    codec = f"HEVC Main 10 · BT.2020 {delivery.CURVES[tr]}" if tr else "H.264 · SDR"
+    memo = "\n".join(f"- {text}" for text in notes)
     write(
         folder / "report.md",
         f"""# 放映检查
 
-{w} × {h} · {fps} fps · {v["nb_frames"]} 帧 · {total:.3f} 秒 · H.264 / AAC 48 kHz
+{w} × {h} · {fps} fps · {v["nb_frames"]} 帧 · {total:.3f} 秒 · {codec} / AAC 48 kHz
+
+{memo}
 
 综合响度 {loudness} LUFS，真峰值约 {peak} dBTP（静音与极短片段不作参考）。
 仅测量。请按发行方规格判断是否返混，检查手机、耳机、音箱和字幕安全区。
@@ -300,7 +369,11 @@ def qc(p, folder, total, fps, w, h):
     )
 
 
-def render(p, stage):
+def render(p, stage, *, uhd=False, hdr=False):
+    check(
+        stage == "final" or not (uhd or hdr),
+        "--4k 和 --hdr 仅用于 render final，审片版保留低清 SDR",
+    )
     s = state(p)
     require(p, s, stage)
     final = stage == "final"
@@ -318,12 +391,16 @@ def render(p, stage):
 
     snapshot = inputs()
     tl, data, d, cues, protect = plan(p, finish, cfg)
+    sources = [data[x["id"]] for x in tl["shots"]]
+    has_hdr = any(x["transfer"] in delivery.CURVES for x in sources)
+    tr = delivery.choose(p, tl["shots"], data, hdr)
+    rec709 = not tr and (uhd or has_hdr or any("color" in shot for shot in tl["shots"]))
     folder = p / "renders" / (stamp() + "-" + stage)
     folder.mkdir()
     fps = tl["fps"]
-    w, h = config.size(cfg, final)
+    w, h = config.size(cfg, final, uhd=uhd)
     listing = []
-    rec709 = any("color" in shot for shot in tl["shots"])
+    notes = delivery.notes(tl["shots"], sources, w, h, cfg["framing"], uhd, tr, has_hdr)
     for i, shot in enumerate(tl["shots"]):
         name = f"{i:05}.mov"
         with (p / "logs/render.jsonl").open("a", encoding="utf8") as log:
@@ -351,6 +428,7 @@ def render(p, stage):
             rec709,
             tl["shots"][i - 1] if i else None,
             tl["shots"][i + 1] if i + 1 < len(tl["shots"]) else None,
+            tr,
         )
         listing.append(f"file '{name}'\nduration {round(fps * shot['dur']) / fps:.9f}")
     write(folder / "list.txt", "\n".join(listing) + "\n")
@@ -367,6 +445,8 @@ def render(p, stage):
         "picture.mov",
         cwd=folder,
     )
+    for i in range(len(listing)):
+        (folder / f"{i:05}.mov").unlink()
     mix(
         p,
         folder,
@@ -377,6 +457,8 @@ def render(p, stage):
         d,
         finish and captions.export(p, folder, d, cfg, cues),
         final,
+        tr=tr,
+        rec709=rec709,
     )
     audition = not finish and bool(cues)
     if audition:
@@ -393,7 +475,7 @@ def render(p, stage):
             "audition.mp4",
         )
         write(folder / "audition.json", {"cues": cues})
-    qc(p, folder, d, fps, w, h)
+    qc(p, folder, d, fps, w, h, tr, rec709, notes)
     check(
         s == state(p) and cfg == config.project(p) and snapshot == inputs(),
         "渲染时工程发生变化，请重新渲染",
@@ -416,6 +498,12 @@ def render(p, stage):
     item["files"] = (
         files(p, s, stage) if not final else {"film.mp4": digest(folder / "film.mp4")}
     )
+    spec = f"{w}×{h} · " + (f"HDR {delivery.CURVES[tr]}" if tr else "SDR")
+    if final:
+        item["delivery"] = spec
+        if tr:
+            for pattern in ("*.srt", "*.ass"):
+                item["files"].update({x.name: digest(x) for x in folder.glob(pattern)})
     frames = 0
     shots = []
     for shot in tl["shots"]:
@@ -428,6 +516,8 @@ def render(p, stage):
             "fps": fps,
             "summary": config.describe(cfg),
             "audition": audition,
+            "spec": spec,
+            "warnings": notes,
         },
         ensure_ascii=False,
     ).replace("<", "\\u003c")
@@ -438,9 +528,15 @@ def render(p, stage):
     )
     write(folder / "manifest.json", item)
     write(p / "state.json", s)
-    for path in folder.glob("*.mov"):
-        path.unlink()
-    return {
+    (folder / "picture.mov").unlink()
+    result = {
         "stage": stage,
         "review": (folder / "review.html").relative_to(p).as_posix(),
     }
+    if uhd or hdr:
+        result.update(
+            delivery=spec,
+            file=item["file"],
+            report=(folder / "report.md").relative_to(p).as_posix(),
+        )
+    return result

@@ -19,7 +19,7 @@ git clone https://github.com/arwenye/film-cut.git
 cd film-cut
 py -3.12 -V
 ffprobe -version
-ffmpeg -hide_banner -filters | Select-String ' ass |ebur128|alimiter|lut3d|xfade'
+ffmpeg -hide_banner -filters | Select-String ' ass |ebur128|alimiter|lut3d|zscale|tonemap|xfade'
 py -3.12 -m filmcut.demo
 ```
 
@@ -32,7 +32,7 @@ git clone https://github.com/arwenye/film-cut.git
 cd film-cut
 python3.12 -V
 ffprobe -version
-ffmpeg -hide_banner -filters | grep -E ' ass |ebur128|alimiter|lut3d|xfade'
+ffmpeg -hide_banner -filters | grep -E ' ass |ebur128|alimiter|lut3d|zscale|tonemap|xfade'
 python3.12 -m filmcut.demo
 ```
 
@@ -103,7 +103,7 @@ py -3.12 -m filmcut $P relink "E:\旅行" "F:\旅行"
 |edit|完成 story.md 和 [timeline.json](timeline.md)，可按场景[统一机位和试色](color.md)、[试剪转场](transitions.md)，执行 check，审镜头表，再 approve edit|
 |rough|运行 render rough，先看无配乐、无字幕的低清版，满意再 approve rough|
 |screen|可选 transcribe，校对字幕和音乐，更新 mix.md，运行 render screen。需要提前看风险时才单独运行 check --mix。完整试听后 approve screen|
-|final|运行 render final，核对实际画幅与输出、授权及报告，通看后人工决定是否发布|
+|final|运行 render final，按需选择[4K 与 HDR](delivery.md)，核对实际画幅、字幕、授权及报告，通看后决定是否发布|
 
 各操作前加 `py -3.12 -m filmcut $P`，approve 结尾加 `--note "本人意见"`。影片输出在新版本目录。每版审片页导出的意见要在关页前保存。把 JSON 交给 Codex 并说明“只改第二条，其余先讨论”。没有意见也无需上传任何文件。
 

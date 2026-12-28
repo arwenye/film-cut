@@ -4,6 +4,7 @@ import hashlib
 import html
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
+from . import delivery
 from .core import check, ff, num, probe, read, stamp, state, write
 
 VIDEO = {
@@ -92,10 +93,15 @@ def catalog(p):
     return data
 
 
-def frame(p, src, out, t, width=320):
+def frame(p, src, out, t, width=320, source=None):
     if not out.is_file():
         tmp = out.with_suffix(".part.jpg")
         tmp.unlink(missing_ok=True)
+        filters = (
+            delivery.review_filters(source)
+            if source and source.get("transfer") in delivery.CURVES
+            else []
+        )
         ff(
             p,
             "-ss",
@@ -105,7 +111,7 @@ def frame(p, src, out, t, width=320):
             "-frames:v",
             "1",
             "-vf",
-            f"scale={width}:-2",
+            ",".join([*filters, f"scale={width}:-2"]),
             "-q:v",
             "4",
             tmp,
@@ -128,7 +134,7 @@ def inspect_range(p, key, start, end, step):
         t = start + step * i
         if t >= end:
             break
-        frame(p, r["path"], folder / f"{key}-{t:010.3f}.jpg", t, 640)
+        frame(p, r["path"], folder / f"{key}-{t:010.3f}.jpg", t, 640, r)
     return {"frames": folder.relative_to(p).as_posix()}
 
 
@@ -161,6 +167,9 @@ def record(p, path):
         "height": v.get("height"),
         "fps": v.get("avg_frame_rate"),
         "codec": (v or a).get("codec_name"),
+        "pix_fmt": v.get("pix_fmt"),
+        "range": v.get("color_range"),
+        "dolby": any("dv_profile" in side for side in v.get("side_data_list", [])),
         "transfer": v.get("color_transfer"),
         "primaries": v.get("color_primaries"),
         "space": v.get("color_space"),
@@ -253,9 +262,10 @@ def scan(p, roots, pictures=True, *, replace=False, dry_run=False):
         if pictures and r["kind"] == "video":
             for i in (1, 5, 9):
                 t = r["duration"] * i / 10
-                out = folder / f"{key}-{r['sample'][:12]}-{i}.jpg"
+                tag = "-sdr" if r.get("transfer") in delivery.CURVES else ""
+                out = folder / f"{key}-{r['sample'][:12]}-{i}{tag}.jpg"
                 try:
-                    frame(p, src, out, t)
+                    frame(p, src, out, t, source=r)
                     thumbs += f'<figure><img loading="lazy" src="../cache/stills/{out.name}"><figcaption>{t:.2f}s</figcaption></figure>'
                 except (ValueError, OSError) as e:
                     errors.append(str(e))

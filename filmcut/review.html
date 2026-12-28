@@ -26,7 +26,7 @@ main:has(details[open]) .source{display:block}
 <header><h1>Film Cut <small>　/　审片室</small></h1><span id="stage"></span></header>
 <details><summary>版本与素材信息</summary><small id="version"></small>　<small id="summary"></small></details>
 <div class="layout"><section>
-<video src="film.mp4" controls playsinline preload="metadata"></video>
+<div id="format"></div><video src="film.mp4" controls playsinline preload="metadata"></video>
 <button id="toggle" hidden>试听配乐</button>
 <div id="rail" aria-label="镜头位置"></div>
 <form class="line"><time></time><input required maxlength="500" aria-label="修改意见" placeholder="例如：让这次回头多停半秒"><button id="save">记一条</button></form>
@@ -36,11 +36,13 @@ main:has(details[open]) .source{display:block}
 </section><aside><div class="line"><h2>剪辑点</h2><small id="count"></small></div><div id="list"></div></aside></div>
 </main>
 <script>
-const {shots,version,fps,summary,audition}=__PAYLOAD__;
+const {shots,version,fps,summary,audition,spec,warnings}=__PAYLOAD__;
 const $=s=>document.querySelector(s), video=$('video'), input=$('input'), notes=[];
 $('#version').textContent=version;
 $('#summary').textContent=summary;
-$('#stage').textContent=version.endsWith('-rough')?'原声粗剪':version.endsWith('-screen')?'声画审片':'高清成片 · 待通看';
+$('#stage').textContent=version.endsWith('-rough')?'原声粗剪':version.endsWith('-screen')?'声画审片':'成片 · 待通看';
+$('#format').textContent=[spec,...warnings].join('　');
+video.onerror=()=>$('#format').textContent+='　浏览器无法播放时请用兼容播放器打开同目录 film.mp4。';
 $('#count').textContent=shots.length+' 个镜头';
 let withMusic=false;
 if(audition){

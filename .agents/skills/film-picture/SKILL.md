@@ -7,7 +7,7 @@ description: 核对机位、构图，按参考画面试色，拆解、试剪或�
 
 多机位只在同一事件有可靠同步点时共用主声。用 audio_id 配合 sync 或 audio_in，核对首中尾唇形和漂移。记录不确定的接点。
 
-调色查 docs/color.md。只看参考用 color analyze，已有镜头直接 color preview。按同场光线和设备分组，可信机位排第一。缺标签视频须经人工核实 SDR 才加 --confirm-sdr。Log、HDR 或广色域先做专业输入转换。
+调色查 docs/color.md。只看参考用 color analyze，已有镜头直接 color preview。按同场光线和设备分组，可信机位排第一。缺标签视频须经人工核实 SDR 才加 --confirm-sdr。保留原生 HDR 时跳过 SDR 试色，交付查 docs/delivery.md。Log 或未识别色域先做输入转换。
 
 结合可见画面解释偏色可能来自什么，给导演同帧对照。
 

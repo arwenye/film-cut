@@ -387,7 +387,15 @@ def status(p, notes=None):
     if item and not changed:
         movie = p / item["file"]
         if now == "final":
-            valid = movie.is_file() and digest(movie) == item["files"]["film.mp4"]
+            changed = [
+                name
+                for name, sha in item["files"].items()
+                if not (movie.parent / name).is_file()
+                or digest(movie.parent / name) != sha
+            ]
+            valid = not changed and "film.mp4" in item["files"]
+            if valid and item.get("delivery"):
+                result["delivery"] = item["delivery"]
         else:
             actual = files(p, s, now, legacy=item.get("scope") != 2)
             valid = actual == item["files"]

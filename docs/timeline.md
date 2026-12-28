@@ -21,7 +21,7 @@
 - 示例中影片 15 秒，4 秒切 B 机，10 秒返回。音轨始终沿 A 机 12–27 秒。真实多机位需先人工核对画面同步。未指定 audio_id 时保留镜头原声，无音轨补静音。可指定有声音的视频或独立录音作主声。音频不足不能靠拉伸讲话解决。
 - 已确认同一动作的两个同步点时，可在镜头中用 `"audio_id":"camA","sync":[18.2,16]` 代替直接填写 audio_in。两个数字依次是画面源和主声源的同步秒数。脚本用画面入点加两者的时间差计算声音入点，检查范围，不回写原表。同步点由人确认，首中尾仍需复查漂移。
 - 新工程的 [config.json](config.md) 决定画幅和帧率，输出 fps 可选 24、25、30、50、60。dur × fps 应为整数帧。源 VFR 和分数帧率转整数存在节奏变化风险，先试一段。默认按比例缩放补边，单个镜头可指定 framing 为 pad 或 crop。默认硬切，fade_black 表示该镜头首尾各自淡入淡黑秒数，最长为镜头的一半。单独音轨可跨越画面切点。
-- grade 为 SDR 试色，brightness 范围 −0.3 到 0.3，contrast 为 0.5 到 1.5，saturation 为 0 到 2。常见 PQ、HLG、BT.2020 和部分 Log 标记会拦截，缺标签不能证明是 SDR。不要直接剪未经确认的广色域素材。
+- grade 为 SDR 试色，brightness 范围 −0.3 到 0.3，contrast 为 0.5 到 1.5，saturation 为 0 到 2。HDR 原片不能套用 grade 或 color。缺少标签不能证明是 SDR。不要直接剪未经确认的广色域素材。
 - [参考调色](color.md)由 color apply 在选中镜头中写入 color 对象，含 version、match 和 look。顺序为原有 grade、机位匹配、共同风格、补边和淡黑，最后才合成字幕。配色随镜头保留，换源或改变光线后重新试色。
 - [转场](transitions.md)由 transition apply 写在前镜的 transition 字段。to 记录后镜 ID 和源入点，recipe 固化画面、声音与各自时长。程序先处理各镜调色，再以原切点合成画面和主声，最后叠加其他音轨与字幕。重排镜头后需核对接点。
 - layers 接受独立音频文件，role 可为 vo、sfx、ambience。in 为源秒，at 为上片时间，dur 为使用长度。所有 db 是相对原声增益，范围 −96 至 +12。protect 是成片上的保护区间，外加 vo 自动保护。CLI 没有自动识别所有现场对白。
@@ -54,4 +54,4 @@
 
 rough 是带原声和 layers 的无配乐、无字幕版。通过后可执行 transcribe --model small --language zh，在输出的缓存目录校对逐词时间戳和 SRT，把确认文本分到 edit/subtitles.srt（对白）与 edit/narration.srt（旁白）。UTF-8 标准 SRT 允许一个时间块内分两行，不得重叠或越界。空文件不烧字幕。校对台词、读速、字形与安全区。screen 和 final 将非空字幕转为 ASS，默认使用 80/100 毫秒淡入淡出，可按轨道配置，保留独立 SRT 和 ASS。
 
-输出目录中的 review.html 和 film.mp4 要放在一起。rough 与 screen 的画幅与 final 一致，像素尺寸见 [画幅表](config.md)。统一使用 H.264 8-bit 4:2:0 与 AAC 立体声。专业母版需另行确定帧率、色域、响度、字幕与分轨规格。
+输出目录中的 review.html 和 film.mp4 要放在一起。rough 与 screen 的画幅与 final 一致，像素尺寸见 [画幅表](config.md)。默认使用 H.264 8 位与 AAC 立体声。可选 [4K 和 HDR 网络版](delivery.md)，HDR 成片用 HEVC Main 10 和可选字幕轨。
