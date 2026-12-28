@@ -4,7 +4,7 @@
 
 **第一次使用，建议从硬盘上一个下午的素材里剪 60–90 秒。** 熟悉流程后再开约 20 分钟的长片工程。导演把握故事、情绪与发布，Codex 管理场记、镜头表、执行和返工。
 
-[开始使用](docs/workflow.md) · [风格与画幅设置](docs/config.md) · [一场戏怎么剪](docs/director.md) · [剪辑单格式](docs/timeline.md) · [版本计划](docs/roadmap.md)
+[开始使用](docs/workflow.md) · [风格与画幅设置](docs/config.md) · [一场戏怎么剪](docs/director.md) · [剪辑单格式](docs/timeline.md) · [版本计划](docs/roadmap.md) · [开发记录](docs/changes.md)
 
 ## 直接交给 Codex
 
