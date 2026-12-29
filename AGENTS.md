@@ -19,4 +19,4 @@
 
 Git 只收工具和去标识化任务。严禁提交媒体、绝对路径、转写、缩略图、项目日志和密钥。不要复制参考仓库的代码或素材。
 
-开发前先读 [迭代约定](docs/roadmap.md#每次迭代)，核对 GitHub、变更记录和云端原页。独立分支提交 PR。代码变更运行 `python -m unittest discover -s tests -v`。交付前按约定同步开发手册并读回核对。
+开发前先读 [迭代约定](docs/roadmap.md#每次迭代)，核对 GitHub、变更记录和云端原页。代码变更运行 `python -m unittest discover -s tests -v`。每次修改仓库后自动创建或更新 PR，只有用户明确要求才合并。交付前按约定同步开发手册并读回核对。
