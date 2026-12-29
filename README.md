@@ -81,6 +81,14 @@ python3.12 -m filmcut projects/try config --preset essay --dry-run
 
 [分镜选片](docs/scenes.md)在盘点后按需运行。重复文件只推荐一次，动作和停顿都能入选。切回原片能直接看前后几秒。标记可在同一浏览器重开原页时恢复，也能导出交给 Codex。原片、场记和已审剪辑都保持原样。
 
+## 对齐多机位，只改指定镜头
+
+> 用录音笔做主声，帮我把手机和相机对齐。听听首尾有没有漂移，先别改剪辑。
+
+> 只换第 2 镜的画面，保留原声和字幕。对比上次看过的版本，其他地方变化就停。
+
+[多机位对齐与局部返修](docs/sync-revision.md)支持按共同录音自动找偏移、试听和恢复。局部返修能指定镜号、锁定轨道，核对两版实际的声画和字幕。保护适用于等长、切点不动的返修。
+
 ## 换风格或只调一项
 
 [根配置](config.json) 提供观察式纪录片、散文电影、情绪蒙太奇和竖屏人物短片四套预设。每部片在工程内保存独立的 config.json。可以直接说“沿用散文电影的节奏，改成 3 分钟，横屏 16:9，其他不变”，未提及的设置保持不变。新片可套用完整预设，已有影片默认保留歌单、字幕、画幅与时长。
@@ -149,17 +157,17 @@ python3.12 -m filmcut projects/try config --preset essay --dry-run
 |[film-cut](.agents/skills/film-cut/SKILL.md)|一句话起步、续剪、审片与回退|
 |[film-ingest](.agents/skills/film-ingest/SKILL.md)|盘点、自动分镜、精彩片段初筛、抽帧与重连|
 |[film-story](.agents/skills/film-story/SKILL.md)|拍摄建议、结构、分镜、选择理由|
-|[film-picture](.agents/skills/film-picture/SKILL.md)|主声音轨、机位切换、参考调色、转场、纸刊封面与动态包装|
+|[film-picture](.agents/skills/film-picture/SKILL.md)|主声音轨、波形同步、机位切换、参考调色、转场、纸刊封面与动态包装|
 |[film-dialogue](.agents/skills/film-dialogue/SKILL.md)|现场声、配音、逐词复核与字幕|
 |[film-bgm](.agents/skills/film-bgm/SKILL.md)|授权曲库选段、节拍建议、歌词冲突与混音|
-|[film-deliver](.agents/skills/film-deliver/SKILL.md)|审片输出、返工、导出与技术检查|
+|[film-deliver](.agents/skills/film-deliver/SKILL.md)|审片输出、局部返修保护、导出与技术检查|
 
 </details>
 
 ## 能力边界
 
-Python 3.11+ 标准库配合 FFmpeg、FFprobe 完成基础流程。Whisper 转写、librosa 测拍和 Remotion 包装为可选项。镜头解读、音乐选择、同步点、事实和审美依靠导演与 Codex 共同确认。CLI 读取剪辑单执行，单独运行不会自动理解整盘视频。
+Python 3.11+ 标准库配合 FFmpeg、FFprobe 完成基础流程。NumPy 波形同步、Whisper 转写、librosa 测拍和 Remotion 包装为可选项。镜头解读、音乐选择、同步点、事实和审美依靠导演与 Codex 共同确认。CLI 读取剪辑单执行，单独运行不会自动理解整盘视频。
 
-目前面向整数帧率、六种画幅的 SDR 与 HDR、立体声网络放映。仅对图片建索引。未集成剪映草稿、自动多机位波形同步、专业调色、院线母版或外部生成 API。粗剪和成片每次重新编码，先评估磁盘和耗时。
+目前面向整数帧率、六种画幅的 SDR 与 HDR、立体声网络放映。照片可盘点并用于封面。未集成剪映草稿、专业调色、院线母版或外部生成 API。粗剪和成片每次重新编码，先评估磁盘和耗时。
 
 流程参考 [vlog-cut](https://github.com/hahadu4520/vlog-cut) 的分段审核和 [vlog-jianying-one-stop](https://github.com/iamcrisiloveyoutoo-commits/vlog-jianying-one-stop/blob/main/references/bgm-auto.md) 的无配乐版与对白保护思路。工程代码和技能独立编写，运行不需要安装这两个项目。

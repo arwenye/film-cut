@@ -1,11 +1,11 @@
 ---
 name: film-picture
-description: 核对机位、构图，按参考画面试色，试剪或收藏转场，制作封面、Zine 海报与动态包装。
+description: 按波形同步机位、核对构图，按参考画面试色，试剪或收藏转场，制作封面、Zine 海报与动态包装。
 ---
 
 按任务查 docs/timeline.md。先看动作、视线与画幅，单镜头可覆盖 framing。保护主声连续性，确认黑场与声桥有叙事动机。
 
-多机位只在同一事件有可靠同步点时共用主声。用 audio_id 配合 sync 或 audio_in，核对首中尾唇形和漂移。记录不确定的接点。
+同一事件有共同录音时查 docs/sync-revision.md，用 sync preview 主声ID 机位ID 试对齐。核对首中尾唇形、漂移和跳过的镜号，导演选定后才 apply 或 restore，复核 edit。不可靠时保留原声，手动同步用 audio_id 配合 sync 或 audio_in。
 
 调色查 docs/color.md。只看参考用 color analyze，已有镜头直接 color preview。按同场光线和设备分组，可信机位排第一。缺标签视频须经人工核实 SDR 才加 --confirm-sdr。保留原生 HDR 时跳过 SDR 试色，交付查 docs/delivery.md。Log 或未识别色域先做输入转换。
 
