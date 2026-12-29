@@ -45,6 +45,7 @@ python3.12 -m filmcut projects/demo scenes --limit 6
 |调色|按这张截图试色，先检查两个机位切换时脸色有没有跳变|[调色与连续性](docs/color.md)|
 |配乐与留白|等他说完再进音乐，换歌时试试同场的脚步声|[整片配乐](docs/music-captions.md#整片配乐与留白) · [换歌](docs/music-captions.md#让两首歌接得自然)|
 |字幕与包装|先给我两套字样。韩文和高棉文要清楚，译文试手写体|[先看字样](docs/music-captions.md#先看字幕字样) · [四轨字幕](docs/music-captions.md#四轨字幕的时间) · [封面和动态包装](docs/motion.md)|
+|字幕挡脸了|按我拖的位置排一遍，先让我看这几秒|[在画面上拖动字幕](docs/workflow.md#在画面上拖动字幕)|
 |局部复核|只看 42 到 48 秒，带上音乐和字幕|[完整声画预览](docs/transitions.md#完整声画预览) · [固定切点返修](docs/sync-revision.md#只改一处保护其余内容)|
 |交接或导出|给我一份能逐镜调色的时间线，另留声音分轨|[Resolve 画面](docs/color.md#在-davinci-resolve-里继续调色) · [声音分轨](docs/music-captions.md#在-windows-上继续精修声音) · [ChatCut](docs/chatcut.md) · [4K 与 HDR](docs/delivery.md)|
 

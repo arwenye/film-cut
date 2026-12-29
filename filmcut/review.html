@@ -8,7 +8,18 @@ main{width:min(1360px,92%);margin:3vh auto}header,.line{display:flex;align-items
 header{padding:6px 0 18px;border-bottom:1px solid var(--rule)}h1{font:italic 32px Georgia,serif;margin:0}
 h2{font-size:16px;letter-spacing:.04em;font-weight:550;margin:0}small,label,summary{overflow-wrap:anywhere;color:var(--hint);font-size:13px}
 .layout{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(300px,1fr);gap:20px 3%;margin-top:24px;align-items:start}
-video{width:min(100%,calc(65vh * __RATIO__));height:auto;margin:0 auto;background:black;aspect-ratio:__RATIO__;display:block}
+#player{width:min(100%,calc(65vh * __RATIO__));margin:auto;position:relative;background:black;aspect-ratio:__RATIO__}
+video{width:100%;height:100%;display:block}
+#place,#layers,#layers img{position:absolute;inset:0;width:100%;height:100%;overflow:hidden}
+#place{background:#111}#layers img{pointer-events:none}
+#layers:after{content:'';position:absolute;inset:5%;border:1px dashed #ffffff70;pointer-events:none}
+#layers button{position:absolute;padding:0;background:none;border:1px dashed #ffca9199;cursor:grab;touch-action:none;outline:4px solid transparent}
+#layers button:before{content:'';position:absolute;inset:-8px -5px}
+#layers button:active{cursor:grabbing}#layers button[aria-pressed=true]{border:1px solid var(--accent);box-shadow:0 0 0 2px #171a1b77}
+#tools{padding:12px;background:var(--panel);margin-top:10px;border-radius:8px}
+#tools .line,#roles{gap:6px;justify-content:flex-start}#roles{display:flex;flex-wrap:wrap;margin:8px 0}
+#tools button{padding:5px 9px;font-size:14px}#tools [aria-pressed=true],#arrange[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+#arrange{margin-top:10px}#hint{display:block;margin-top:7px}#hint.alert{color:var(--accent)}
 button,input{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:8px 12px}
 button,summary{cursor:pointer}button:hover,button:focus-visible{border-color:var(--accent)}button:disabled{opacity:.45;cursor:default}
 input{flex:1;min-width:0;width:100%}input::placeholder{color:#9aa4a3}time,b{font:14px monospace;color:var(--accent)}
@@ -36,7 +47,16 @@ main:has(#meta[open]) .source{display:block}
 <header><h1>Film Cut <small>　/　审片室　</small><small id="stage"></small></h1>
 <button id="mode" aria-pressed="false" aria-controls="compare">对照创作意图</button></header>
 <div class="layout"><section>
-<video src="film.mp4" controls playsinline preload="metadata"></video>
+<div id="player"><video src="film.mp4" controls playsinline preload="metadata"></video>
+<div id="place" hidden><video id="clean" muted playsinline preload="auto"></video><div id="layers"></div></div></div>
+<button id="arrange" hidden aria-pressed="false" aria-controls="tools">调字幕位置</button>
+<div id="tools" hidden>
+<div class="line"><button id="prev">上一句</button><button id="next">下一句</button><small>拖动字幕，或选中后用方向键微调</small></div>
+<div id="roles"></div>
+<div class="line"><button id="left" aria-label="向左">←</button><button id="up" aria-label="向上">↑</button><button id="down" aria-label="向下">↓</button><button id="right" aria-label="向右">→</button><button id="reset">还原这一类</button></div>
+<small id="hint" role="status"></small>
+<small>移动整类字幕，松手即记入意见。虚线内为参考安全区。导出意见后交给 Codex 试排。</small>
+</div>
 <div id="rail" aria-label="镜头位置"></div>
 <button id="toggle" hidden>试听配乐</button>
 <small id="format"></small>
@@ -59,7 +79,7 @@ main:has(#meta[open]) .source{display:block}
 </aside></div>
 </main>
 <script>
-const {shots,version,summary,intent,audition,spec,warnings}=__PAYLOAD__;
+const {shots,version,summary,intent,audition,spec,warnings,subtitles=[]}=__PAYLOAD__;
 const $=s=>document.querySelector(s), video=$('video'), input=$('form input'), notes=[];
 $('#version').textContent=version+'　'+summary;
 $('#stage').textContent=version.endsWith('-rough')?'原声粗剪':version.endsWith('-screen')?'声画审片':'成片 · 待通看';
@@ -152,16 +172,23 @@ function pending(){
  if(dirty||draft)window.addEventListener('beforeunload',warn);
  else window.removeEventListener('beforeunload',warn);
 }
-function record(text){
+function record(text,caption){
  const at=Number(video.currentTime.toFixed(3)), music=withMusic;
  const note=audition?{at,text,withMusic:music}:{at,text};
+ if(caption){
+   const old=notes.findIndex(n=>n.caption?.role===caption.role);
+   if(old>=0){notes.splice(old,1);$('#notes').children[old].remove()}
+   note.caption=caption;
+ }
  const li=document.createElement('li'),body=document.createElement('span');
  button(li,clock(at)+(audition?(music?' 配乐':' 原声'):''),()=>{
    if(audition&&music!==withMusic)listen(music,at,false);else jump(at);
+   if(caption)arrange(true,caption.role);
  });
  body.textContent=text;li.append(body);
  button(li,'移除',()=>{
    notes.splice(notes.indexOf(note),1);li.remove();
+   if(caption)refreshPlacement();
    dirty=notes.length>0||lastExportCount>0;pending();
  });
  $('#notes').append(li);$('#notes').scrollTop=$('#notes').scrollHeight;
@@ -178,4 +205,146 @@ $('#download').onclick=()=>{
  a.href=URL.createObjectURL(new Blob([JSON.stringify({version,notes},null,2)],{type:'application/json'}));
  a.click();lastExportCount=notes.length;dirty=false;pending();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 };
+// Position suggestions share the existing versioned feedback file.
+const place=$('#place'), clean=$('#clean'), layers=$('#layers'), hint=$('#hint');
+const names={dialogue:'对白',narration:'旁白',lyrics:'原唱主行',translation:'译文'};
+const order=[...subtitles].sort((a,b)=>a.start-b.start);
+const times=[...new Set(order.map(s=>s.start))];
+let selected, editing=false, current=[], epoch=0;
+const moveOf=s=>notes.find(n=>n.caption?.role===s.role)?.caption.shift||s.shift;
+const visible=(s,t)=>s.start<=t&&t<s.end;
+function arrange(open,role){
+ if(!subtitles.length)return;
+ editing=open; video.pause();
+ place.hidden=$('#tools').hidden=!open;
+ video.inert=open;
+ $('#arrange').textContent=open?'返回样片':'调字幕位置';
+ $('#arrange').setAttribute('aria-pressed',String(open));
+ if(!open){epoch++;return}
+ clean.onerror=()=>{
+   epoch++;current=[];layers.replaceChildren();$('#roles').replaceChildren();
+   hint.textContent='无法读取无字幕画面，请保留同目录的 placement.mp4。';
+ };
+ if(!clean.getAttribute('src')||clean.error)clean.src='placement.mp4';
+ selected=role;
+ refreshPlacement();
+}
+if(order.length){
+ $('#arrange').hidden=false;
+ $('#arrange').onclick=()=>arrange(!editing);
+ video.addEventListener('seeked',()=>{if(editing)refreshPlacement()});
+ video.addEventListener('play',()=>{if(editing)arrange(false)});
+}
+function stepLine(dir){
+ const t=video.currentTime;
+ const currentStart=order.findLast(s=>visible(s,t))?.start??t;
+ const start=dir<0?times.findLast(v=>v<currentStart):times.find(v=>v>t);
+ if(start===undefined)return;
+ const row=order.find(s=>s.start===start);
+ const end=Math.min(row.end,times.find(v=>v>start)??row.end);
+ selected=row.role;jump(Number(((start+end)/2).toFixed(3)));
+}
+$('#prev').onclick=()=>stepLine(-1);$('#next').onclick=()=>stepLine(1);
+function choose(role){
+ selected=role;
+ for(const el of document.querySelectorAll('[data-role]'))el.setAttribute('aria-pressed',String(el.dataset.role===role));
+ showMove();
+}
+function showMove(){
+ const s=current.find(item=>item.role===selected);
+ if(!s)return;
+ const [x,y]=s.shift;
+ const edge=s.x+x<5||s.y+y<5||s.x+x+s.w>95||s.y+y+s.h>95;
+ const cross=current.some(o=>o!==s&&s.x+x<o.x+o.shift[0]+o.w&&s.x+x+s.w>o.x+o.shift[0]&&s.y+y<o.y+o.shift[1]+o.h&&s.y+y+s.h>o.y+o.shift[1]);
+ hint.classList.toggle('alert',edge||cross);
+ hint.textContent=names[selected]+(cross?' · 和另一行重叠':'')+(edge?' · 靠近画面边缘':'')+'　'+description(s.shift);
+ $('#reset').disabled=!notes.some(n=>n.caption?.role===selected);
+}
+function description([x,y]){
+ return [x?(x>0?'右移':'左移')+Math.abs(x)+'%':'',y?(y>0?'下移':'上移')+Math.abs(y)+'%':''].filter(Boolean).join(' ')||'原始位置';
+}
+function shift(s,x,y){
+ const clamp=(n,a,b)=>Number(Math.min(b,Math.max(a,n)).toFixed(2));
+ s.shift=[clamp(x,-s.x,100-s.x-s.w),clamp(y,-s.y,100-s.y-s.h)];
+ s.img.style.transform='translate('+(s.shift[0]-s.base[0])+'%,'+(s.shift[1]-s.base[1])+'%)';
+ s.box.style.left=(s.x+s.shift[0])+'%';s.box.style.top=(s.y+s.shift[1])+'%';
+ if(s.role===selected)showMove();
+}
+function saveMove(s){
+ for(const other of current)if(other!==s&&other.role===s.role)shift(other,...s.shift);
+ record(names[s.role]+' · 整类字幕'+description(s.shift),{role:s.role,shift:s.shift});
+ showMove();
+}
+function nudge(x,y){
+ const s=current.find(item=>item.role===selected);
+ if(!s)return;
+ shift(s,s.shift[0]+x,s.shift[1]+y);saveMove(s);
+}
+const arrows={ArrowLeft:[-.25,0],ArrowRight:[.25,0],ArrowUp:[0,-.25],ArrowDown:[0,.25]};
+for(const [key,d] of Object.entries(arrows))$('#'+key.slice(5).toLowerCase()).onclick=()=>nudge(...d);
+document.addEventListener('keydown',e=>{
+ if(!editing||e.target.tagName==='INPUT')return;
+ if(e.key==='Escape')arrange(false);
+ if(arrows[e.key]){e.preventDefault();nudge(...arrows[e.key])}
+});
+$('#reset').onclick=()=>{
+ const i=notes.findIndex(n=>n.caption?.role===selected);
+ if(i>=0)$('#notes').children[i].lastChild.click();
+};
+// Read the actual libass alpha mask. The browser never needs the production fonts.
+async function loadLine(line){
+ const img=new Image();img.alt='';img.src='data:image/png;base64,'+line.png;await img.decode();
+ const canvas=document.createElement('canvas'),w=canvas.width=img.naturalWidth,h=canvas.height=img.naturalHeight;
+ const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);
+ const data=ctx.getImageData(0,0,w,h).data;
+ let l=w,r=0,t=h,b=0;
+ for(let i=3;i<data.length;i+=4)if(data[i]>8){
+   const k=i>>2,x=k%w,y=Math.floor(k/w);
+   l=Math.min(l,x);r=Math.max(r,x+1);t=Math.min(t,y);b=Math.max(b,y+1);
+ }
+ if(!r)return;
+ const [dx,dy]=line.shift;
+ return {img,role:line.role,base:line.shift,shift:moveOf(line),x:l/w*100-dx,y:t/h*100-dy,w:(r-l)/w*100,h:(b-t)/h*100};
+}
+function mount(s){
+ const box=s.box=button(layers,'',()=>choose(s.role));
+ box.setAttribute('aria-label','拖动'+names[s.role]);box.dataset.role=s.role;
+ box.style.width=s.w+'%';box.style.height=s.h+'%';
+ box.onfocus=()=>choose(s.role);
+ const tab=button($('#roles'),names[s.role],()=>choose(s.role));tab.dataset.role=s.role;
+ shift(s,...s.shift);
+ box.onpointerdown=e=>{
+   if(e.button!==0)return;
+   e.preventDefault();box.focus();choose(s.role);box.setPointerCapture(e.pointerId);
+   const [x,y]=s.shift, rect=layers.getBoundingClientRect();
+   box.onpointermove=m=>shift(s,x+100*(m.clientX-e.clientX)/rect.width,y+100*(m.clientY-e.clientY)/rect.height);
+   box.onlostpointercapture=()=>{
+     box.onpointermove=null;box.onlostpointercapture=null;
+     if(editing&&current.includes(s)&&(s.shift[0]!==x||s.shift[1]!==y))saveMove(s);
+   };
+   box.onpointercancel=()=>shift(s,x,y);
+ };
+}
+async function refreshPlacement(){
+ if(!editing)return;
+ if(clean.error){clean.onerror();return}
+ const id=++epoch,t=Number(video.currentTime.toFixed(3));
+ const group=order.filter(s=>visible(s,t));
+ current=[];layers.replaceChildren();$('#roles').replaceChildren();
+ selected=group.some(s=>s.role===selected)?selected:group[0]?.role;
+ clean.currentTime=t;
+ const start=group.at(-1)?.start??t;
+ $('#prev').disabled=!times.some(v=>v<start);$('#next').disabled=!times.some(v=>v>t);
+ hint.textContent=group.length?'载入字样…':'这一刻没有字幕。用上一句或下一句找字幕。';
+ $('#reset').disabled=true;
+ try{
+   const ready=await Promise.all(group.map(loadLine));
+   if(epoch!==id)return;
+   current=ready.filter(Boolean);
+   layers.append(...current.map(s=>s.img));
+   current.forEach(mount);
+   if(current.length)choose(current.some(s=>s.role===selected)?selected:current[0].role);
+   else if(group.length)hint.textContent='这一句没有可见字形，请核对字样。';
+ }catch{if(epoch===id)hint.textContent='字样无法读取，请重新生成声画审片版。'}
+}
 </script></html>

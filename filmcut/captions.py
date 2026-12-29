@@ -1,5 +1,6 @@
 """Role-specific subtitle layout. Song files use the original recording's clock."""
 
+import base64
 import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -83,6 +84,14 @@ def valid_font(name):
     )
 
 
+def valid_shift(value):
+    return (
+        isinstance(value, list)
+        and len(value) == 2
+        and all(type(n) in (int, float) and -100 <= n <= 100 for n in value)
+    )
+
+
 def styles(cfg):
     table = cfg.get("caption_styles", {})
     require(
@@ -91,6 +100,8 @@ def styles(cfg):
     )
     for role, entry in table.items():
         allowed = set(BASE)
+        if role in ROLES:
+            allowed.add("shift")
         if role == "lyrics":
             allowed.update(("font_ko", "font_km", "chinese_tracks"))
         require(
@@ -113,6 +124,8 @@ def styles(cfg):
             )
 
         valid(isinstance(s["position"], str) and s["position"] in POSITIONS, "position")
+        if "shift" in s:
+            valid(valid_shift(s["shift"]), "shift")
         for k in ("font", "font_ko", "font_km"):
             if k in s:
                 valid(valid_font(s[k]), k)
@@ -373,6 +386,13 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
         if not rows:
             continue
         mx, my = round(w * s["margin_x"] / 100), round(h * s["margin_y"] / 100)
+        align = POSITIONS[s["position"]] - 1
+        dx, dy = s.get("shift", (0, 0))
+        point = ""
+        if dx or dy:
+            x = (mx, w / 2, w - mx)[align % 3] + dx * w / 100
+            y = (h - my, h / 2, my)[align // 3] + dy * h / 100
+            point = rf"{{\pos({x:.2f},{y:.2f})}}"
         header += (
             f"Style: {role},{s['font']},{s['size']},{ass_color(s['color'])},&H00FFFFFF,"
             f"{ass_color(s['outline_color'])},&H80000000,{-int(s['bold'])},{-int(s['italic'])},"
@@ -387,7 +407,7 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
             entries.append(
                 (
                     a,
-                    f"Dialogue: 0,{ass_time(a)},{ass_time(b)},{role},,0,0,0,,{fade}{safe}",
+                    f"Dialogue: 0,{ass_time(a)},{ass_time(b)},{role},,0,0,0,,{fade}{point}{safe}",
                 )
             )
     header += "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
@@ -397,7 +417,7 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
     )
 
 
-def proof(p, folder, cfg, events, *, frames=None):
+def proof(p, folder, cfg, events, *, frames=None, layers=False):
     """Render a still or test one frame per cue with the actual ASS renderer."""
     from .config import size
     from .core import run
@@ -405,6 +425,12 @@ def proof(p, folder, cfg, events, *, frames=None):
     write_ass(folder, cfg, events)
     w, h = size(cfg) if frames is None else (320, 180)
     output = ["-frames:v", "1", "sample.png"] if frames is None else ["-f", "null", "-"]
+    if layers:
+        w, h = size(cfg, False)
+        output = ["-fps_mode", "passthrough", "-start_number", 0, "line-%d.png"]
+    source = f"color=c=0x18292b:s={w}x{h}:r=1:d={frames or 1}"
+    if layers:
+        source = f"color=c=black@0:s={w}x{h}:r=1:d={frames},format=rgba"
     log = run(
         p,
         [
@@ -417,9 +443,11 @@ def proof(p, folder, cfg, events, *, frames=None):
             "-f",
             "lavfi",
             "-i",
-            f"color=c=0x18292b:s={w}x{h}:r=1:d={frames or 1}",
+            source,
+            "-filter_threads",
+            1,
             "-vf",
-            "settb=1/1000,setpts=PTS+500,ass=captions.ass",
+            "settb=1/1000,setpts=PTS+500,ass=captions.ass:alpha=1,setpts=PTS-500",
             *output,
         ],
         cwd=folder,
@@ -462,18 +490,33 @@ def proof(p, folder, cfg, events, *, frames=None):
         )
 
 
-def check_fonts(p, cfg, events):
+def check_fonts(p, cfg, events, *, layers=False):
     # Skip silent gaps, but test every visible line, including very short cues.
-    count = 0
+    samples = []
     rows = {}
     for role, track in events.items():
         rows[role] = []
-        for _, _, text in track:
+        for start, end, text in track:
+            count = len(samples)
             rows[role].append((count, count + 1, text))
-            count += 1
-    if count:
-        with TemporaryDirectory(dir=p / "cache") as tmp:
-            proof(p, Path(tmp), cfg, rows, frames=count)
+            samples.append(
+                {
+                    "role": "lyrics" if role == "lyrics_zh" else role,
+                    "start": start,
+                    "end": end,
+                }
+            )
+    if not samples:
+        return []
+    with TemporaryDirectory(dir=p / "cache") as tmp:
+        proof(p, Path(tmp), cfg, rows, frames=len(samples), layers=layers)
+        if layers:
+            layout = styles(cfg)
+            for i, sample in enumerate(samples):
+                sample["shift"] = layout[sample["role"]].get("shift", [0, 0])
+                image = (Path(tmp) / f"line-{i}.png").read_bytes()
+                sample["png"] = base64.b64encode(image).decode("ascii")
+    return samples if layers else []
 
 
 def sample(p, args):

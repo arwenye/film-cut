@@ -396,6 +396,8 @@ def check_feedback(p, data, result, item):
         }
     probe_file = (p / item["file"]).with_name("probe.json")
     duration = float(read(probe_file)["format"]["duration"])
+    changes = {}
+    tracks = None
     for i, n in enumerate(data["notes"], 1):
         check(
             isinstance(n, dict)
@@ -409,7 +411,34 @@ def check_feedback(p, data, result, item):
             and (not n.get("withMusic") or item.get("audition")),
             f"第 {i} 条意见的配乐标记与样片不符",
         )
-    return {"count": count, "matches": True}
+        if "caption" in n:
+            move = n["caption"]
+            check(
+                result["stage"] == "screen"
+                and isinstance(move, dict)
+                and set(move) == {"role", "shift"}
+                and move["role"] in captions.ROLES
+                and move["role"] not in changes
+                and captions.valid_shift(move["shift"]),
+                f"第 {i} 条字幕位置无效或重复",
+            )
+            if tracks is None:
+                tracks, _ = captions.tracks(
+                    p, config.project(p), read(p / MUSIC)["cues"], duration
+                )
+            role = move["role"]
+            visible = tracks[role] + (
+                tracks.get("lyrics_zh", []) if role == "lyrics" else []
+            )
+            check(
+                any(a <= n["at"] < b for a, b, _ in visible),
+                f"第 {i} 条位置意见对应的字幕不在画面中",
+            )
+            changes[role] = {"shift": move["shift"]}
+    feedback = {"count": count, "matches": True}
+    if changes:
+        feedback["caption_styles"] = changes
+    return feedback
 
 
 def status(p, notes=None):
@@ -471,7 +500,9 @@ def status(p, notes=None):
         "",
     ]
     if now == "brief":
-        lines.append("先与导演对齐本片意图、边界与第一版范围。复述方案，等明确确认后再剪。")
+        lines.append(
+            "先与导演对齐本片意图、边界与第一版范围。复述方案，等明确确认后再剪。"
+        )
     if "review" in result:
         lines.append(f"[打开当前版本 {result['version']}]({result['review']})")
     if notes and result["feedback"]["matches"] and feedback["notes"]:

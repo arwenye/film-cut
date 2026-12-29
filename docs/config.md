@@ -31,7 +31,7 @@
 | `music_sources` | 本片的选曲来源 | 空目录、空清单、空提示 | directory 指本地文件夹，playlist 是候选列表，prompt 记录这次的意图 | 新审核中只改候选不返工 |
 | `lyrics_mode` | 歌词显示 | `"off"` | off 关闭、original 原文、translation 译文、bilingual 双语 | screen |
 | `translation_language` | 目标语言 | 简体中文 | 非空文字。由 Codex 按要求翻译已提供的文字，渲染器读取译文文件 | screen |
-| `caption_styles` | [对白、旁白、外文歌词、中文歌词或译文](music-captions.md#先看字幕字样) | 见 [四轨设置](music-captions.md#四轨独立排版) | base、dialogue、narration、lyrics、translation 分别设位置、字体、字号、颜色、偏移等。lyrics 可选 font_ko、font_km 和中文原唱清单 chinese_tracks | screen |
+| `caption_styles` | [对白、旁白、外文歌词、中文歌词或译文](music-captions.md#先看字幕字样) | 见 [四轨设置](music-captions.md#四轨独立排版) | base 提供共用样式。dialogue、narration、lyrics、translation 可独立指定字体与位置，用 shift [拖动微调](workflow.md#在画面上拖动字幕)。lyrics 可选 font_ko、font_km 和中文原唱清单 chinese_tracks | screen |
 
 **看懂生效范围。** 六个创作描述字段指导 Codex 做创作判断。修改文字不会自动套滤镜、插入配乐或改写镜头表。两个时长字段用于规划和预检，程序报告偏差，保留真实动作和对白。画幅、帧率、构图、字号和衰减量控制渲染或混音。详见[配乐与四轨字幕](music-captions.md)。
 

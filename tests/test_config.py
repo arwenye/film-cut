@@ -7,8 +7,19 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from filmcut import config
-from filmcut.core import configure, current, decision, ff, init, read, state, write
+from filmcut import captions, config
+from filmcut.core import (
+    configure,
+    current,
+    decision,
+    ff,
+    init,
+    probe,
+    read,
+    state,
+    status,
+    write,
+)
 from filmcut.edit import plan
 from filmcut.media import scan
 from filmcut.render import render, segment
@@ -198,6 +209,37 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(read(folder / "config.json"), cfg)
             page = (folder / "review.html").read_text(encoding="utf8")
             self.assertIn("竖屏人物短片", page)
+            clean = folder / "placement.mp4"
+            self.assertEqual(clean.is_file(), stage == "screen")
+            if stage == "screen":
+                streams = probe(p, clean)["streams"]
+                self.assertEqual([s["codec_type"] for s in streams], ["video"])
+                self.assertEqual(streams[0]["nb_frames"], "24")
+                before = state(p)
+                path = self.root / "notes.json"
+                note = {
+                    "at": 0.5,
+                    "text": "移动对白",
+                    "caption": {"role": "dialogue", "shift": [2, -14.25]},
+                }
+                write(path, {"version": folder.name, "notes": [note]})
+                feedback = status(p, path)["feedback"]
+                self.assertEqual(
+                    feedback["caption_styles"], {"dialogue": {"shift": [2, -14.25]}}
+                )
+                self.assertEqual(state(p), before)
+                self.assertEqual(config.project(p), cfg)
+                write(path, {"version": "older", "notes": [note]})
+                self.assertNotIn("caption_styles", status(p, path)["feedback"])
+                for rows in (
+                    [note, note],
+                    [{**note, "at": 0}],
+                    [{**note, "caption": {"role": "narration", "shift": [1, 1]}}],
+                    [{**note, "caption": {"role": "dialogue", "shift": [False, 2]}}],
+                ):
+                    write(path, {"version": folder.name, "notes": rows})
+                    with self.assertRaises(ValueError):
+                        status(p, path)
             self.assertIn(r"等一句话说完 \u003c/script>", page)
             for private in ("仅本地曲库提示", "仅导演可见的故事", "仅本地看片笔记"):
                 self.assertNotIn(private, page)
@@ -221,6 +263,26 @@ class ConfigTests(unittest.TestCase):
         write(p / "edit/timeline.json", {"fps": 30, "shots": [shot]})
         with self.assertRaisesRegex(ValueError, "不一致"):
             plan(p)
+
+    def test_caption_shift_and_individual_review_layers(self):
+        p = self.p
+        cfg = config.merge(
+            config.template(), {"caption_styles": {"dialogue": {"shift": [2, -10]}}}
+        )
+        init(p, "", cfg)
+        events = {"dialogue": [(0, 1, "A"), (1, 2, "BB")], "narration": [(0, 2, "A")]}
+        layers = captions.check_fonts(p, cfg, events, layers=True)
+        self.assertEqual(len({s["png"] for s in layers}), 3)
+        self.assertEqual(layers[0]["shift"], [2, -10])
+        self.assertEqual(layers[-1]["shift"], [0, 0])
+        captions.write_ass(p, cfg, events)
+        ass = (p / "captions.ass").read_text(encoding="utf8")
+        self.assertEqual(ass.count(r"\pos(998.40,892.00)"), 2)
+        for shift in ([0, 101], [1], ["1", 2], True):
+            with self.assertRaises(ValueError):
+                captions.styles(
+                    config.merge(cfg, {"caption_styles": {"lyrics": {"shift": shift}}})
+                )
 
     def test_all_proxy_ratios_and_per_shot_framing(self):
         p = self.p
