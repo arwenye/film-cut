@@ -12,6 +12,7 @@ from . import (
     motion_trial,
     music,
     revision,
+    compare,
     scenes,
     still,
     sync,
@@ -137,6 +138,7 @@ def main():
         "--sync", metavar="预览编号", help="加入本次同步预览中未选用的机位"
     )
     sync.options(commands)
+    compare.options(commands)
     scenes.options(commands)
     color.options(commands)
     transition.options(commands)
@@ -169,6 +171,8 @@ def main():
         return color.color(p, a)
     if a.command == "sync":
         return sync.execute(p, a)
+    if a.command == "sources":
+        return compare.execute(p, a)
     if a.command == "scenes":
         return scenes.execute(p, a)
     if a.command == "scan":
