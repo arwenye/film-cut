@@ -52,6 +52,9 @@ li button:first-child{color:var(--accent)}li button:hover{text-decoration:underl
 #list button.on{background:#312c27;box-shadow:inset 3px 0 var(--accent)}#list button:hover{background:#252c2c}
 #intent{padding:12px 14px;background:var(--panel);border-radius:6px;margin:0 0 18px;overflow-wrap:anywhere}
 #intent summary{color:var(--accent);font-size:14px}#intent div{margin:6px 0}#intent small{margin-right:10px}
+#rhythm{margin:0 0 18px}#rhythm summary{color:var(--accent)}
+#moments{max-height:22vh;overflow:auto}#moments button{display:block;width:100%;margin:5px 0;text-align:left;font-size:14px}
+#list .join{display:block;color:var(--hint);margin-top:4px}
 .source,main:not(.compare) aside,main:not(.compare) #rail{display:none}
 main:has(#meta[open]) .source{display:block}
 .compare aside{grid-column:2;grid-row:1 / span 2}.compare #capture{grid-column:1}
@@ -96,13 +99,16 @@ main:has(#meta[open]) .source{display:block}
 </section>
 <aside id="compare">
 <details id="intent" open><summary>本版创作方向</summary></details>
+<details id="rhythm" hidden open><summary>接镜与呼吸</summary>
+<small>点时间从前 3 秒连看。先听尾音，再看下一镜带来了什么。</small>
+<div id="moments"></div></details>
 <div class="line"><h2>为什么这样剪</h2><small id="count" role="status"></small></div>
 <input id="find" type="search" aria-label="搜索剪辑理由" placeholder="搜剪辑理由，回看同一细节">
 <div id="list"></div>
 </aside></div>
 </main>
 <script>
-const {shots,version,summary,intent,audition,spec,warnings,subtitles=[]}=__PAYLOAD__;
+const {shots,version,summary,intent,audition,spec,warnings,subtitles=[],joins=[],moments=[]}=__PAYLOAD__;
 const $=s=>document.querySelector(s), video=$('video'), input=$('form input'), notes=[];
 $('#version').textContent=version+'　'+summary;
 $('#stage').textContent=version.endsWith('-rough')?'原声粗剪':version.endsWith('-screen')?'声画审片':'成片 · 待通看';
@@ -139,6 +145,17 @@ function jump(t){video.pause();video.currentTime=t}
 function button(parent,txt,action){
  const el=document.createElement('button');el.textContent=txt;el.onclick=action;parent.append(el);return el
 }
+$('#rhythm').hidden=!moments.length;
+for(const point of moments){
+ const item=button($('#moments'),'',()=>{
+  const t=Math.max(0,point.at-3);
+  if(point.music && audition && !withMusic)listen(true,t,true);
+  else{video.currentTime=t;video.play().catch(()=>{})}
+  if(matchMedia('(max-width:820px)').matches)$('#player').scrollIntoView({block:'center'});
+ });
+ const time=document.createElement('b');time.textContent=clock(point.at);
+ item.append(time,point.music?'　配乐 · ':'　',point.note);
+}
 const buttons=shots.map((s,i)=>{
  const title=clock(s.start)+'　/　'+s.dur.toFixed(2)+' s';
  const bar=button($('#rail'),'',()=>jump(s.start));bar.style.flex=s.dur+' 1 0';bar.title=title;bar.setAttribute('aria-label',title);
@@ -147,6 +164,10 @@ const buttons=shots.map((s,i)=>{
  const source=document.createElement('small');source.textContent=s.id+'　源 '+clock(s.in);
  source.className='source';
  row.append(heading,document.createElement('br'),s.why,source);
+ if(joins[i]){
+  const link=document.createElement('small');link.className='join';
+  link.textContent='→ '+(i+2)+'　'+joins[i];row.append(link);
+ }
  return [bar,row];
 });
 const find=$('#find');

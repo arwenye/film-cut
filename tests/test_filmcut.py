@@ -229,6 +229,12 @@ class Workflow(unittest.TestCase):
         self.assertTrue(out.is_file())
         page = (out.parent / "review.html").read_text(encoding="utf8")
         self.assertNotIn("__PAYLOAD__", page)
+        self.assertIn("接镜与呼吸", page)
+        self.assertIn("硬切 · 主声", page)
+        self.assertIn(
+            "1.000 秒 · 1 → 2 · 硬切",
+            (self.edit / "checks.md").read_text(encoding="utf8"),
+        )
         self.assertTrue((out.parent / "captions.ass").is_file())
         write(self.edit / "music.json", {"cues": []})
         self.assertEqual(current(p, state(p)), "screen")

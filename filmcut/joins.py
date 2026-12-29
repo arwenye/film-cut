@@ -64,6 +64,12 @@ def sound(shot):
     return shot.get("audio_id", shot["id"]), shot.get("audio_in", shot["in"])
 
 
+def continuous(left, right):
+    first, a = sound(left)
+    second, b = sound(right)
+    return first == second and abs(a + left["dur"] - b) <= 0.0001
+
+
 def frames(value, fps):
     n = round(value["seconds"] * fps)
     check(not value["seconds"] or n >= 2, "画面转场至少需要两帧")
@@ -134,10 +140,8 @@ def inspect(shots, data, fps, protect):
                 ),
                 "真实声音余量不足，请缩短或保留原接法",
             )
-            k1, s1 = sound(left)
-            k2, s2 = sound(right)
             check(
-                k1 != k2 or abs(s1 + left["dur"] - s2) > 0.0001,
+                not continuous(left, right),
                 "主声已经连续，保留原接法即可",
             )
         used_a = tail

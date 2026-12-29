@@ -178,6 +178,15 @@ class Score(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "交叠"):
             self.try_mix(order=[2, 1])
 
+    def test_beat_advice_and_audition_respect_dialogue(self):
+        write(self.p / "edit/subtitles.srt", "1\n00:00:07,400 --> 00:00:07,900\n占位\n")
+        self.assertEqual(self.try_mix()[0][1]["at"], 8)
+        write(self.p / "edit/music.json", {"cues": [self.a, self.b]})
+        music.music_notes(self.p, self.data, 16, [2.08, 7.6], [], {"fps": 25})
+        report = (self.p / "edit/music-review.md").read_text(encoding="utf8")
+        self.assertIn("第 1 刀 -2 帧", report)
+        self.assertIn("7.600 s → 7.500 s，保护对白", report)
+
     def test_dialogue_and_protected_sounds(self):
         write(self.p / "edit/subtitles.srt", "1\n00:00:02,000 --> 00:00:03,000\n占位\n")
         write(self.p / "edit/music.json", {"cues": [self.a, self.b]})

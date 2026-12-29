@@ -110,12 +110,12 @@ py -3.12 -m filmcut $P relink "E:\旅行" "F:\旅行"
 |---|---|
 |brief|[开剪前先聊清楚](#开剪前先聊清楚)，确认[本片审美方向](director.md#本片审美方向)和隐私边界，再 approve brief|
 |select|[检查漏选的停顿](scenes.md#怎么挑)，完成 edit/selects.md。有故事线索时用 `check --story` 核对新发现、暂缺和待核内容。确认隐私和备用段落，再 approve select|
-|edit|[编排段落与呼应](director.md#从选段到镜头表)，完成 edit/story.md 和 [timeline.json](timeline.md)，可按场景[统一机位和试色](color.md)、[试剪转场](transitions.md)，执行 check，审镜头表，再 approve edit|
-|rough|运行 render rough，先看无配乐、无字幕的低清版，满意再 approve rough|
-|screen|可选 transcribe，有字幕时先沿用或[确认字样](music-captions.md#先看字幕字样)，校对字幕和音乐，按需[试映包装](motion.md)，更新 mix.md，运行 render screen。需要提前看风险时才单独运行 check --mix。完整试听后 approve screen|
+|edit|[设计段落、接镜与节奏](director.md#从选段到镜头表)，完成 edit/story.md 和 [timeline.json](timeline.md)，按需[统一机位和试色](color.md)。执行 check，复看接点，审镜头表，再 approve edit|
+|rough|运行 render rough。Codex 先看原声版，再[对照意图复看](director.md#审美复核)，给导演看一处关键取舍。导演满意再 approve rough|
+|screen|可选 transcribe，有字幕时先沿用或[确认字样](music-captions.md#先看字幕字样)，校对字幕和[配乐落点](music-captions.md#用音乐带出情绪)，按需[试映包装](motion.md)，更新 mix.md，运行 render screen。需要提前看风险时才单独运行 check --mix。完整试听后 approve screen|
 |final|运行 render final，按需选择[4K 与 HDR](delivery.md)，核对实际画幅、字幕、授权及报告，通看后决定是否发布|
 
-粗剪、声画版和成片均可做[审美复核](director.md#审美复核)，沿用已有审核点。构思和编排用 film-story，素材用 film-ingest，画面用 film-picture，台词与字幕用 film-dialogue，配乐用 film-bgm，审片与交付用 film-deliver。
+声画版和成片可沿用粗剪的复看方法。构思和编排用 film-story，素材用 film-ingest，画面用 film-picture，台词与字幕用 film-dialogue，配乐用 film-bgm，审片与交付用 film-deliver。
 
 通过原声粗剪后，如需转到 ChatCut，先[生成交接单](chatcut.md#codex-操作顺序)并核对接收项目。单纯准备不会改变剪辑进度。
 
@@ -155,7 +155,9 @@ py -3.12 -m filmcut $P status --notes "E:\审片\版本-notes.json"
 
 新渲染的审片页默认隐藏剪辑理由。播放中可以点「想保留」或「走神了」，也可以输入感受后点「记一条」。点时间码回看，误点可移除。旧页沿用原界面，已有批注仍能用。
 
-点「对照创作意图」看本版风格、节奏、色彩、旁白、配乐、转场和每刀理由。多镜头时可搜“椅子”，点结果跳到原镜头，清空搜索恢复列表。只查剪辑理由，没写进理由的细节还要看片。页面含本片方向、镜头理由和素材编号，外发前先核对内容与授权。
+点「对照创作意图」看本片方向、每刀理由和下一镜的声画接法。可搜“椅子”跳到写过它的镜头，清空搜索恢复列表。页面含素材编号和创作信息，外发前核对授权。
+
+有复看线索时展开「接镜与呼吸」，点时间从前 3 秒连看。配乐优先的粗剪点配乐提示会切到试听轨。连续近等长、沿用推荐理由、声画同切、相同效果和连踩拍点都值得听一遍。提示依据剪辑单和已有音乐分析，不能证明听感生硬。保留有意的重复，无需消除提示。
 
 **离开前导出意见并检查下载文件。** 标记暂存在这一页。导出含全部已记批注、版本、时间，支持切换试听时还会记录当时的声轨。导出后若全部移除，在同一页重新导出空列表，交给 Codex 时说明以新文件为准。旧下载文件和已经执行的改动不会自动撤回。「想保留」不锁镜，「走神了」不删镜，两者都不代表通过审核。
 

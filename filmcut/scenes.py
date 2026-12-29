@@ -15,6 +15,12 @@ from . import config, delivery, scene_notes
 from .core import check, data_hash, digest, ff, num, read, stamp, write
 from .media import verify_source
 
+# These labels explain the selection window, not the reason for a cut.
+RISE, FALL = "原声抬起", "原声回落"
+SETTLE, MOVE = "画面由动转静", "画面变化集中"
+STILL, WATCH = "平稳画面，适合留白", "画面有层次，复看动作"
+PICK_LABELS = {RISE, FALL, SETTLE, MOVE, STILL, WATCH}
+
 
 def options(commands):
     cmd = commands.add_parser("scenes", help="分镜、选片、保存标记和查找看片记录")
@@ -168,22 +174,22 @@ def cues(frames, audio, threshold):
             db = audio[k] - baseline
             if abs(db) >= 9 and max(audio[k], baseline) >= -48:
                 score += 1 + min(2, abs(db) / 15)
-                why.append("原声抬起" if db > 0 else "原声回落")
+                why.append(RISE if db > 0 else FALL)
         if prior > 1.5 and max(move, later) < prior * 0.35 and len(right) >= 2:
             score += 2.5
-            why.append("画面由动转静")
+            why.append(SETTLE)
         elif (
             move > 1.5
             and move > 1.8 * min(prior, later)
             and max(move, prior, later) < threshold
         ):
             score += min(2, move / 3 + 0.5)
-            why.append("画面变化集中")
+            why.append(MOVE)
         still = not why and contrast >= 12 and max(move, prior, later) < 1
         if contrast >= 12:
             score += min(1, contrast / 100)
             if not why and move < threshold:
-                why.append("平稳画面，适合留白" if still else "画面有层次，复看动作")
+                why.append(STILL if still else WATCH)
         if why:
             yield score, k / 4 + 0.125, "、".join(why), still
 
