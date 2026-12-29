@@ -160,8 +160,11 @@ class ConfigTests(unittest.TestCase):
             "fps": 24,
             "framing": "crop",
             "subtitle_size": 64,
+            "pacing": "等一句话说完 </script>",
         }
-        init(p, "测试", cfg)
+        cfg["music_sources"]["prompt"] = "仅本地曲库提示"
+        init(p, "仅导演可见的故事", cfg)
+        write(p / "project.md", "仅本地看片笔记")
         ff(
             p,
             "-f",
@@ -193,9 +196,11 @@ class ConfigTests(unittest.TestCase):
             )
             self.assertEqual(v["nb_frames"], "24")
             self.assertEqual(read(folder / "config.json"), cfg)
-            self.assertIn(
-                "竖屏人物短片", (folder / "review.html").read_text(encoding="utf8")
-            )
+            page = (folder / "review.html").read_text(encoding="utf8")
+            self.assertIn("竖屏人物短片", page)
+            self.assertIn(r"等一句话说完 \u003c/script>", page)
+            for private in ("仅本地曲库提示", "仅导演可见的故事", "仅本地看片笔记"):
+                self.assertNotIn(private, page)
             if stage != "rough":
                 ass = (folder / "captions.ass").read_text(encoding="utf8")
                 self.assertIn("PlayResY: 1920", ass)

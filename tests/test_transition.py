@@ -243,6 +243,13 @@ class Transitions(unittest.TestCase):
         pair = read(folder / "pairs.json")[0]
         self.assertEqual(pair["cut"], 1)
         self.assertEqual(len(frames(folder / pair["file"])), 50)
+        # Audition the contrasting cut in the requested direction, even when
+        # the closest match is a different shot.
+        direct = self.cli("find", "--from", "2", "--pool", "1", "2")
+        self.assertEqual(direct["pairs"], [[2, 1]])
+        pair = read((self.p / direct["review"]).with_name("pairs.json"))[0]
+        self.assertEqual(pair["out"], [shots[1]["id"], 2])
+        self.assertEqual(pair["in"], [shots[0]["id"], 0])
         self.assertEqual(state(self.p), before)
         self.assertEqual(shots, read(self.tl)["shots"])
         self.assertIn("选片页", self.cli("find", "--scenes", "../x", fail=True))

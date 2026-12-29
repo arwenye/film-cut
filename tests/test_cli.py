@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from filmcut.core import ff, read, write
+from filmcut.core import feedback_positions, ff, read, write
 
 
 class Cli(unittest.TestCase):
@@ -259,6 +259,29 @@ class Cli(unittest.TestCase):
         src.write_bytes(b"new")
         self.assertEqual(self.cli("scenes", "--find", "车窗")["total"], 0)
 
+    def test_feedback_uses_displayed_cut_clock(self):
+        shots = [{"dur": 4 / 30}, {"dur": 26 / 30}]
+        notes = [{"at": t} for t in (1, 0.132, 0.133, 0)]
+        notes[2]["withMusic"] = True
+        table = feedback_positions(shots, 30, notes, "rough")
+        self.assertEqual(
+            table.splitlines()[2:],
+            [
+                "|1|1.000|无配乐粗剪|2|0.133–1.000|0.000–1.000|",
+                "|2|0.132|无配乐粗剪|1|0.000–0.133|0.000–1.000|",
+                "|3|0.133|配乐试听|2|0.133–1.000|0.000–1.000|",
+                "|4|0.000|无配乐粗剪|1|0.000–0.133|0.000–1.000|",
+            ],
+        )
+
+    def test_feedback_context_includes_only_immediate_neighbours(self):
+        shots = [{"dur": d} for d in (1, 2, 3, 4, 5)]
+        notes = [{"at": t} for t in (0, 3, 15)]
+        table = feedback_positions(shots, 25, notes, "screen")
+        self.assertIn("|1|0.000–1.000|0.000–3.000|", table)
+        self.assertIn("|3|3.000–6.000|1.000–10.000|", table)
+        self.assertIn("|5|10.000–15.000|6.000–15.000|", table)
+
     def test_commands_and_review(self):
         p = self.p
         self.assertEqual(self.cli("status")["stage"], "brief")
@@ -322,7 +345,7 @@ class frames_to_time:
         notes = self.root / "意见.json"
         payload = {
             "version": current["version"],
-            "notes": [{"text": "测试", "at": 0.2}],
+            "notes": [{"text": "私人看片笔记", "at": 0.2}],
         }
         write(notes, payload)
         before = read(p / "state.json")
@@ -331,8 +354,22 @@ class frames_to_time:
             {"count": 1, "matches": True},
         )
         self.assertEqual(before, read(p / "state.json"))
+        report = p / "status.md"
+        self.assertIn(
+            "|1|0.200|无配乐粗剪|1|0.000–1.000|0.000–1.000|",
+            report.read_text(encoding="utf8"),
+        )
+        self.assertNotIn("私人看片笔记", report.read_text(encoding="utf8"))
+        write(notes, {"version": current["version"], "notes": []})
+        self.assertEqual(
+            self.cli("status", "--notes", notes)["feedback"],
+            {"count": 0, "matches": True},
+        )
+        self.assertNotIn("批注定位", report.read_text(encoding="utf8"))
+        self.assertEqual(before, read(p / "state.json"))
         write(notes, {**payload, "version": "old"})
         self.assertFalse(self.cli("status", "--notes", notes)["feedback"]["matches"])
+        self.assertNotIn("批注定位", report.read_text(encoding="utf8"))
         for change in ({"at": 1.5}, {"withMusic": True}, {"text": ""}):
             write(notes, {**payload, "notes": [{**payload["notes"][0], **change}]})
             self.cli("status", "--notes", notes, fail=True)
@@ -346,10 +383,14 @@ class frames_to_time:
         self.cli("render", "screen")
         self.assertFalse(self.cli("status", "--notes", notes)["feedback"]["matches"])
         self.cli("config", "--music-prompt", "备选")
-        self.assertEqual(self.cli("status")["state"], "review")
+        screen = self.cli("status")
+        self.assertEqual(screen["state"], "review")
+        write(notes, {**payload, "version": screen["version"]})
         write(p / "edit/narration.srt", "1\n00:00:00,100 --> 00:00:00,800\n测试\n")
-        stale = self.cli("status")
+        stale = self.cli("status", "--notes", notes)
         self.assertEqual(stale["state"], "stale")
+        self.assertFalse(stale["feedback"]["matches"])
+        self.assertNotIn("批注定位", report.read_text(encoding="utf8"))
         self.assertIn("edit/narration.srt", stale["changed"])
         self.assertNotIn("review", stale)
         self.cli("approve", "screen", "--note", "旧样片", fail=True)

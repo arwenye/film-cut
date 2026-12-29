@@ -77,6 +77,8 @@ py -3.12 -m filmcut $P transition preview 5 --preset "末班车" --seconds 0.5
 
 先由 Codex 按故事、动作和已核实的看片记录缩小范围。没排镜头表时在分镜推荐里找，排好后也能从不相邻的镜头里找。没有指定第一镜时双向比较。例子里的数字是对应列表从 1 开始的序号。
 
+**想让观众感到转折时**，另找一对有依据的反差，例如从奔跑切到静坐。相似度排序可能漏掉它。用 `transition find --from 3 --pool 3 8` 只试第 3 镜到第 8 镜，和顺接短样比较情绪与时空是否清楚。不要为反差颠倒事实。只想顺接就跳过这一步。
+
 ```powershell
 py -3.12 -m filmcut $P transition find --scenes 选片页版本编号 --pool 1 3 4 7
 py -3.12 -m filmcut $P transition find --from 3 --pool 3 5 8

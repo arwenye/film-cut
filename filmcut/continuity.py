@@ -156,14 +156,19 @@ def review(p, tl, data, cfg, a):
     issues = [r["cut"] for r in rows if r["flags"]]
     page = [
         """<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>色彩连续性</title><style>body{background:#171717;color:#eee;margin:4% auto;width:min(94%,1080px);font:16px/1.6 system-ui}article{border-top:1px solid #555;margin:32px 0}img{width:49%;vertical-align:middle}b{color:#f7c993}small{color:#bbb}</style>
-<h1>色彩连续性</h1><p>先看同一场戏里的人脸、灰墙或衣服。换景、黑边和灯光变化也会触发提示。显示已调色的底片，不含转场、字幕和包装。</p>""",
+<title>色彩连续性</title><style>body{background:#171717;color:#eee;margin:4% auto;width:min(94%,1080px);font:16px/1.6 system-ui}article{border-top:1px solid #555;margin:32px 0}img{width:49%;vertical-align:middle}b,a{color:#f7c993}a{white-space:nowrap}small{color:#bbb}</style>
+<h1>色彩连续性</h1><p>按片序看。同一场先比人脸、墙面或衣服。跨段变色可能有意，结合前后情绪判断。这里显示已调色的底片，不含转场、字幕和包装。</p>""",
         f"<p>检查 {len(rows)} 处，建议复核 {len(issues)} 处。百分数为归一化指标的差值。</p>",
     ]
-    for r in sorted(rows, key=lambda r: not r["flags"]):
+    if issues:
+        page.append(
+            "跳到提示处　"
+            + "　".join(f'<a href="#cut-{i}">{i} → {i + 1}</a>' for i in issues)
+        )
+    for r in rows:
         i = r["cut"]
         page.append(
-            f"<article><h2>镜头 {i} → {i + 1}　{r['at']:.3f} 秒</h2><b>{'　'.join(r['flags']) or '未见明显跳变'}</b><p>{'　'.join(r['notes'])}</p>"
+            f"<article id='cut-{i}'><h2>镜头 {i} → {i + 1}　{r['at']:.3f} 秒</h2><b>{'　'.join(r['flags']) or '未见明显跳变'}</b><p>{'　'.join(r['notes'])}</p>"
         )
         page.extend(
             f'<img loading="lazy" alt="镜头 {i + j}" src="{s["image"]}"> '

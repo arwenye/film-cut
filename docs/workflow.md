@@ -98,14 +98,14 @@ py -3.12 -m filmcut $P relink "E:\旅行" "F:\旅行"
 
 |看到的阶段|操作和停下来的位置|
 |---|---|
-|brief|确认 brief.md 中的方向和隐私边界，再 approve brief|
-|select|完成 edit/selects.md。有故事线索时用 `check --story` 核对新发现、暂缺和待核内容。确认隐私、漏选和备用段落，再 approve select|
-|edit|完成 edit/story.md 和 [timeline.json](timeline.md)，可按场景[统一机位和试色](color.md)、[试剪转场](transitions.md)，执行 check，审镜头表，再 approve edit|
+|brief|在 brief.md 确认[本片审美方向](director.md#本片审美方向)和隐私边界，再 approve brief|
+|select|[检查漏选的停顿](scenes.md#怎么挑)，完成 edit/selects.md。有故事线索时用 `check --story` 核对新发现、暂缺和待核内容。确认隐私和备用段落，再 approve select|
+|edit|[编排段落与呼应](director.md#从选段到镜头表)，完成 edit/story.md 和 [timeline.json](timeline.md)，可按场景[统一机位和试色](color.md)、[试剪转场](transitions.md)，执行 check，审镜头表，再 approve edit|
 |rough|运行 render rough，先看无配乐、无字幕的低清版，满意再 approve rough|
 |screen|可选 transcribe，校对字幕和音乐，按需[试映包装](motion.md)，更新 mix.md，运行 render screen。需要提前看风险时才单独运行 check --mix。完整试听后 approve screen|
 |final|运行 render final，按需选择[4K 与 HDR](delivery.md)，核对实际画幅、字幕、授权及报告，通看后决定是否发布|
 
-跨阶段时按需选用专项 Skill。构思和编排用 film-story，素材用 film-ingest，画面用 film-picture，台词与字幕用 film-dialogue，配乐用 film-bgm，审片与交付用 film-deliver。
+粗剪、声画版和成片均可做[审美复核](director.md#审美复核)，沿用已有审核点。构思和编排用 film-story，素材用 film-ingest，画面用 film-picture，台词与字幕用 film-dialogue，配乐用 film-bgm，审片与交付用 film-deliver。
 
 通过原声粗剪后，如需转到 ChatCut，先[生成交接单](chatcut.md#codex-操作顺序)并核对接收项目。单纯准备不会改变剪辑进度。
 
@@ -128,7 +128,13 @@ py -3.12 -m filmcut $P status --notes "E:\审片\版本-notes.json"
 |export|已通过声画审片，待导出|
 |verify|已导出，待人工通看|
 
-批注的时间、原声或配乐标记随版本保存。输入后点「记一条」，导出包含全部已记批注。离开提醒受浏览器限制，导出后请检查下载文件。status --notes 只核对，不会改片或审批。旧版与当前版本不匹配时，先按旧镜头和声音重新定位。
+新渲染的审片页默认隐藏剪辑理由。播放中可以点「想保留」或「走神了」，也可以输入感受后点「记一条」。点时间码回看，误点可移除。旧页沿用原界面，已有批注仍能用。
+
+点「对照创作意图」看本版风格、节奏、色彩、旁白、配乐、转场和每刀理由。多镜头时可搜“椅子”，点结果跳到原镜头，清空搜索恢复列表。只查剪辑理由，没写进理由的细节还要看片。页面含本片方向、镜头理由和素材编号，外发前先核对内容与授权。
+
+**离开前导出意见并检查下载文件。** 标记暂存在这一页。导出含全部已记批注、版本、时间，支持切换试听时还会记录当时的声轨。导出后若全部移除，在同一页重新导出空列表，交给 Codex 时说明以新文件为准。旧下载文件和已经执行的改动不会自动撤回。「想保留」不锁镜，「走神了」不删镜，两者都不代表通过审核。
+
+`status --notes` 只核对，不改片或审批。匹配时按 JSON 顺序在本次 `status.md` 标出镜号和成片起止秒，切点归后镜，片尾归末镜。「前后连看秒」包括当前镜和两侧各一镜，首尾按实际范围。做[审美复核](director.md#审美复核)时按批注当时的声轨回看这一段，尤其注意声桥和叠化。下一次 status 会刷新表格。旧版或过期批注不映射，先按旧版动作和声音重新定位。
 
 ### 别把预览当作审核
 
