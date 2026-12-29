@@ -119,10 +119,34 @@ class Sync(unittest.TestCase):
         with wave.open(str(report.with_name("1-1.wav"))) as stereo:
             self.assertEqual(stereo.getnchannels(), 2)
         trial = result["trial"]
+        grid = cli("pick", trial, "0", "4")
+        self.assertEqual(grid["skipped"], [c])
+        folder = (p / grid["review"]).parent
+        meta = read(folder / "trial.json")
+        self.assertEqual(meta["angles"][a]["span"][0], 33)
+        self.assertEqual(meta["frames"], 100)
+        marks = p / "cuts.json"
+        write(marks, {"trial": folder.name, "cuts": [{"id": a, "frame": 0}]})
+        self.assertIn("覆盖", cli("cuts", marks, fail=True))
+        write(
+            marks,
+            {
+                "trial": folder.name,
+                "cuts": [{"id": b, "frame": 0}, {"id": a, "frame": 50}],
+            },
+        )
+        draft = read(p / cli("cuts", marks)["draft"])
+        self.assertEqual([x["id"] for x in draft["shots"]], [b, a])
+        self.assertEqual(
+            [x["audio_in"] for x in plan(p, trial=draft)[0]["shots"]], [0, 2]
+        )
+        self.assertEqual(read(path)["shots"], shots)
+        self.assertEqual(state(p), initial)
         r = cli("apply", trial)
         self.assertEqual(read(p / r["backup"] / "timeline.json")["shots"], shots)
         self.assertEqual(r["changed"], 2)
         self.assertEqual(cli("apply", trial)["changed"], 0)
+        self.assertIn("重新预览", cli("cuts", marks, fail=True))
         applied = plan(p)[0]["shots"]
         self.assertAlmostEqual(applied[0]["audio_in"], 3.287, delta=0.002)
         self.assertAlmostEqual(applied[1]["audio_in"], 0.433, delta=0.002)

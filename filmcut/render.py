@@ -1,6 +1,7 @@
 """Frame-quantized, local renders. Work in unique folders, never overwrite a cut."""
 
 import json
+from copy import deepcopy
 from itertools import accumulate
 from pathlib import Path
 
@@ -239,8 +240,20 @@ def mix(
     rec709=False,
     picture="picture.mov",
     stems=False,
+    interval=None,
 ):
-    args = ["-i", picture]
+    # Local reviews keep fades and ducking on the film clock until the last trim.
+    if interval:
+        origin, first, last, fps = interval
+
+        def overlaps(c):
+            return c["at"] < last / fps and c["at"] + c["dur"] > first / fps
+
+        layers = [c for c in layers if overlaps(c)]
+        cues = [c for c in cues if overlaps(c)]
+    # The intermediate already has a fixed pixel format and size. A change in
+    # camera matrix tags must not reset the frame counters in trim and setpts.
+    args = (["-reinit_filter:v", 0] if interval else []) + ["-i", picture]
     graph, tracks = [], []
     for i, c in enumerate([*layers, *cues], 1):
         args += ["-ss", c["in"], "-t", c["dur"], "-i", data[c["id"]]["path"]]
@@ -277,19 +290,43 @@ def mix(
             ]
             if local:
                 chain.append(duck(local, c["duck_db"]))
+        if interval:
+            chain.extend(
+                [
+                    f"atrim=start_sample={round(first * 48000 / fps)}:end_sample={round(last * 48000 / fps)}",
+                    "asetpts=PTS-STARTPTS",
+                ]
+            )
         graph.append(prefix + ",".join(chain) + f"[s{i}]")
     count = len(layers) + len(cues)
-    inputs = "[0:a:0]" + "".join(f"[s{i}]" for i in range(1, count + 1))
+    base = "[0:a:0]"
+    if interval:
+        graph.append(
+            f"{base}atrim=start_sample={round((first - origin) * 48000 / fps)}:end_sample={round((last - origin) * 48000 / fps)},asetpts=PTS-STARTPTS[base]"
+        )
+        base = "[base]"
+    inputs = base + "".join(f"[s{i}]" for i in range(1, count + 1))
     graph.append(
         inputs
         + f"amix=inputs={count + 1}:duration=first:normalize=0,alimiter=limit=0.85:level=0:latency=1,apad,atrim=duration={d}[mix]"
     )
     script = "mix.ffgraph" if output == "film.mp4" else Path(output).stem + ".ffgraph"
     write(folder / script, ";".join(graph))
+    filters = []
+    if interval:
+        filters = [
+            f"trim=start_frame={first - origin}:end_frame={last - origin}",
+            f"settb=1/{fps}",
+            f"setpts=N+{first}",
+        ]
+    if caption:
+        filters.append("ass=captions.ass")
+    if interval:
+        filters.append("setpts=N")
     video = (
         [
             "-vf",
-            "ass=captions.ass",
+            ",".join(filters),
             "-c:v",
             "libx264",
             "-preset",
@@ -298,9 +335,11 @@ def mix(
             16 if final else 20,
             *(grading.SIGNAL_709 if rec709 else []),
         ]
-        if caption and not tr
+        if filters and not tr
         else ["-c:v", "copy"]
     )
+    if interval:
+        video += ["-r", fps, "-fps_mode", "cfr"]
     if tr:
         video += ["-tag:v", "hvc1"]
         # Preserve HDR pixels and supply independently selectable text tracks.
@@ -551,6 +590,128 @@ def qc(p, folder, total, fps, w, h, tr, rec709, notes):
     )
 
 
+def assemble(
+    p, folder, tl, data, cfg, cards, d, w, h, final, rec709, tr, interval=None
+):
+    """Only decode intersecting shots. Retain neighbours for overlap and sound handles."""
+    fps = tl["fps"]
+    listing = []
+    start = 0
+    origin = None
+    names = []
+    with motion.frames(p, folder, cards, fps, d, w, h) as directory:
+        for i, shot in enumerate(tl["shots"]):
+            n = round(shot["dur"] * fps)
+            if interval and (start + n <= interval[0] or start >= interval[1]):
+                start += n
+                continue
+            if origin is None:
+                origin = start
+            name = f"{i:05}.mov"
+            names.append(name)
+            with (p / "logs/render.jsonl").open("a", encoding="utf8") as log:
+                log.write(
+                    json.dumps(
+                        {
+                            "version": folder.name,
+                            "shot": i + 1,
+                            "total": len(tl["shots"]),
+                            "id": shot["id"],
+                        }
+                    )
+                    + "\n"
+                )
+            spans = list(motion.layers(cards, start, n))
+
+            def paint(inputs, graph, stream, spans=spans):
+                return motion.overlay(inputs, graph, stream, spans, directory, fps, tr)
+
+            segment(
+                p,
+                folder / name,
+                shot,
+                data,
+                fps,
+                w,
+                h,
+                final,
+                cfg["framing"],
+                rec709,
+                tl["shots"][i - 1] if i else None,
+                tl["shots"][i + 1] if i + 1 < len(tl["shots"]) else None,
+                tr,
+                paint if spans else None,
+            )
+            start += n
+            listing.append(
+                f"file '{name}'\nduration {round(fps * shot['dur']) / fps:.9f}"
+            )
+    write(folder / "list.txt", "\n".join(listing) + "\n")
+    ff(
+        p,
+        "-f",
+        "concat",
+        "-safe",
+        "1",
+        "-i",
+        "list.txt",
+        "-c",
+        "copy",
+        "picture.mov",
+        cwd=folder,
+    )
+    for name in names:
+        (folder / name).unlink()
+    return origin
+
+
+def window(p, folder, timeline, cfg, start, end, output="preview.mp4"):
+    """Same cuts, mix and graphics as screen. No approval or edit writes."""
+    folder.mkdir(exist_ok=True, parents=True)
+    tl, data, d, cues, protect = plan(
+        p, True, cfg, trial=deepcopy(timeline), preview_folder=folder
+    )
+    fps = tl["fps"]
+    first = round(num(start, 0, d) * fps)
+    last = round(num(end, 0, d + 0.00001) * fps)
+    check(last > first, "请提供片内至少一帧的区间")
+    cards = motion.active(p, fps, d)
+    rec709 = bool(cards) or any(
+        "color" in s or data[s["id"]]["transfer"] in delivery.CURVES
+        for s in tl["shots"]
+    )
+    cards = [c for c in cards if c["start"] < last and c["start"] + c["count"] > first]
+    w, h = config.size(cfg, False)
+    origin = assemble(
+        p, folder, tl, data, cfg, cards, d, w, h, False, rec709, None, (first, last)
+    )
+    mix(
+        p,
+        folder,
+        data,
+        tl.get("layers", []),
+        cues,
+        protect,
+        (last - first) / fps,
+        captions.export(p, folder, d, cfg, cues),
+        False,
+        output,
+        rec709=rec709,
+        interval=(origin, first, last, fps),
+    )
+    video = probe(p, folder / output)["streams"][0]
+    check(
+        int(video.get("nb_frames", 0)) == last - first
+        and abs(float(video["duration"]) - (last - first) / fps) < 0.001,
+        "局部预览帧数异常，请检查源文件",
+    )
+    (folder / "picture.mov").unlink()
+    return {
+        "review": (folder / output).relative_to(p).as_posix(),
+        "frames": last - first,
+    }
+
+
 def render(
     p, stage, *, uhd=False, hdr=False, stems=False, against=None, allow=(), lock=()
 ):
@@ -591,71 +752,13 @@ def render(
     rev = revision.capture(p, tl, cfg, cues, cards, d, spec, stage)
     revision.preflight(p, against, rev, allow, lock)
     folder.mkdir()
-    listing = []
     notes = delivery.notes(tl["shots"], sources, w, h, cfg["framing"], uhd, tr, has_hdr)
     if cards:
         notes.append(
             f"动态包装 {len(cards)} 处，已叠入画面。请检查人名、数据来源和字幕遮挡。"
         )
         write(folder / "motion.json", config.load(p / motion.TRACK))
-    start = 0
-    with motion.frames(p, folder, cards, fps, d, w, h) as directory:
-        for i, shot in enumerate(tl["shots"]):
-            name = f"{i:05}.mov"
-            with (p / "logs/render.jsonl").open("a", encoding="utf8") as log:
-                log.write(
-                    json.dumps(
-                        {
-                            "version": folder.name,
-                            "shot": i + 1,
-                            "total": len(tl["shots"]),
-                            "id": shot["id"],
-                        }
-                    )
-                    + "\n"
-                )
-            n = round(fps * shot["dur"])
-            spans = list(motion.layers(cards, start, n))
-
-            def paint(inputs, graph, stream, spans=spans):
-                return motion.overlay(inputs, graph, stream, spans, directory, fps, tr)
-
-            segment(
-                p,
-                folder / name,
-                shot,
-                data,
-                fps,
-                w,
-                h,
-                final,
-                cfg["framing"],
-                rec709,
-                tl["shots"][i - 1] if i else None,
-                tl["shots"][i + 1] if i + 1 < len(tl["shots"]) else None,
-                tr,
-                paint if spans else None,
-            )
-            start += n
-            listing.append(
-                f"file '{name}'\nduration {round(fps * shot['dur']) / fps:.9f}"
-            )
-    write(folder / "list.txt", "\n".join(listing) + "\n")
-    ff(
-        p,
-        "-f",
-        "concat",
-        "-safe",
-        "1",
-        "-i",
-        "list.txt",
-        "-c",
-        "copy",
-        "picture.mov",
-        cwd=folder,
-    )
-    for i in range(len(listing)):
-        (folder / f"{i:05}.mov").unlink()
+    assemble(p, folder, tl, data, cfg, cards, d, w, h, final, rec709, tr)
     tracks = mix(
         p,
         folder,

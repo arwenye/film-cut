@@ -5,9 +5,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
+from fractions import Fraction
 from pathlib import Path
 
-from filmcut import grading
+from filmcut import continuity, grading, resolve
 from filmcut.core import current, decision, digest, ff, init, probe, read, state, write
 from filmcut.media import scan
 from filmcut.render import render
@@ -92,6 +94,85 @@ class Color(unittest.TestCase):
                 ]
             },
         )
+
+    def test_color_cut_check(self):
+        self.scene()
+        tl = read(self.timeline)
+        tl["shots"][1]["id"] = tl["shots"][0]["id"]
+        tl["shots"][2]["grade"] = {"brightness": 0.24}
+        write(self.timeline, tl)
+        before = state(self.p)
+        self.assertIn("--confirm-sdr", self.cli("check", fail=True))
+        r = self.cli("check", "--confirm-sdr")
+        self.assertEqual(r["flagged"], [2])
+        page = self.p / r["review"]
+        rows = read(page.with_name("checks.json"))
+        self.assertEqual(rows[1]["at"], 1.2)
+        self.assertIn("亮度", page.read_text(encoding="utf8"))
+        self.assertEqual(len(list(page.parent.glob("*.jpg"))), 4)
+        self.assertEqual(
+            self.cli("check", "--cuts", "1", "--confirm-sdr")["flagged"], []
+        )
+        self.assertEqual(read(self.timeline), tl)
+        self.assertEqual(before, state(self.p))
+
+    def test_extremes_and_chroma(self):
+        white, black, red, grey = [
+            continuity.stats(bytes(c) * 120)
+            for c in [(255, 255, 255), (0, 0, 0), (200, 55, 50), (128, 128, 128)]
+        ]
+        flags = " ".join(
+            continuity.compare(white, black) + continuity.compare(grey, red)
+        )
+        for t in ("暗部", "高光", "红偏", "饱和度"):
+            self.assertIn(t, flags)
+
+    def test_source_timecode(self):
+        self.assertEqual(resolve.timecode("01:00:00;00", Fraction(30000, 1001)), 107892)
+        self.assertEqual(resolve.timecode("01:00:00;00", Fraction(60000, 1001)), 215784)
+        self.assertEqual(resolve.timecode("00:10:00:03", 25), 15003)
+        with self.assertRaises(ValueError):
+            resolve.timecode("00:01:00;01", Fraction(30000, 1001))
+        self.assertEqual(resolve.seconds(1, Fraction(30000, 1001)), "1001/30000s")
+
+    def test_resolve_originals_and_separate_luts(self):
+        self.scene()
+        self.assertIn("edit", self.cli("resolve", fail=True))
+        tl = read(self.timeline)
+        tl["shots"][1].update(
+            {
+                "in": 0.2,
+                "framing": "crop",
+                "color": {
+                    "version": 1,
+                    "match": {**grading.NEUTRAL, "sat": 1.1},
+                    "look": {**grading.NEUTRAL, "sat": 0.9},
+                },
+            }
+        )
+        write(self.timeline, tl)
+        for stage in ("brief", "select", "edit"):
+            decision(self.p, stage, "合成测试")
+        before = state(self.p)
+        r = self.cli("resolve", "--4k")
+        file = self.p / r["timeline"]
+        root = ET.parse(file)
+        self.assertEqual(root.find(".//format").get("width"), "3840")
+        self.assertEqual(len(root.findall(".//asset")), 2)
+        self.assertIn("%20", root.find(".//media-rep").get("src"))
+        cuts = root.findall(".//asset-clip")
+        self.assertEqual([c.get("offset") for c in cuts], ["0s", "3/5s", "6/5s"])
+        self.assertEqual(cuts[1].get("start"), "1/5s")
+        self.assertEqual(cuts[1].find("adjust-conform").get("type"), "fill")
+        rows = read(file.with_name("handoff.json"))["shots"]
+        self.assertEqual(rows[-1]["record"], [30, 45])
+        self.assertEqual(
+            set(rows[1]["luts"].values()),
+            {x.name for x in (file.parent / "LUTs").glob("*.cube")},
+        )
+        self.assertEqual(len(set(rows[1]["luts"].values())), 2)
+        self.assertEqual(read(self.timeline), tl)
+        self.assertEqual(state(self.p), before)
 
     def test_still_video_and_safety(self):
         self.chart()

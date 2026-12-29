@@ -41,81 +41,104 @@ footer{margin-top:18px;border-top:1px solid #36413d;padding-top:16px;justify-con
 <textarea id="note" rows="2" maxlength="500" placeholder="比如，这把空椅子是外婆每天坐的地方。"></textarea>
 </section>
 <aside>
-<div class="tabs"><button id="best"></button><button id="all"></button></div>
-<input id="filter" type="search" placeholder="搜索文件、素材 ID、理由或说明" aria-label="筛选镜头">
+<div class="tabs"><button id="best"></button><button id="all"></button><button id="saved"></button></div>
+<input id="filter" type="search" placeholder="搜索文件、ID、描述或说明，空格分词" aria-label="筛选镜头">
 <nav id="list" aria-label="镜头列表"></nav>
 </aside>
 </div>
-<footer><small>推荐片段用低清原声预览。全部镜头直接读取本机原片。</small><small>导出后交给 Codex 核对。标记不会改片或通过审核。</small></footer>
+<footer><small>推荐片段用低清原声预览。全部镜头直接读取本机原片。</small><small>仅导出本次修改。把文件交给 Codex 存入本片，不会改变剪辑或审批。</small></footer>
 </main>
 <script id="data" type="application/json">__SCENES__</script>
 <script>
 const $ = id => document.getElementById(id);
-const {sources, scenes, highlights, warnings, version} = JSON.parse($('data').textContent);
+const {sources, scenes, highlights, warnings, version, saved=[]} = JSON.parse($('data').textContent);
 const player = $('player'), kept = new Set(), notes = new Map();
 let items = highlights.length ? highlights : scenes, current = items[0], context = null;
 const storageKey = 'filmcut.scenes.' + version;
-const markKey = r => [r.id,r.scene,r.in,r.dur ?? 'full'].join('/');
-let unsaved = false;
+const end = r => r.out ?? +(r.in + r.dur).toFixed(9);
+const markKey = r => JSON.stringify([r.id,r.in,end(r)]);
+const rows = new Map([...highlights,...scenes,...saved].map(r=>[markKey(r),r]));
+const baseline = new Map(saved.map(r=>[markKey(r),r]));
+for (const [key,r] of baseline) {
+  if (r.kept) kept.add(key);
+  if (r.text) notes.set(key,r.text);
+}
+let unsaved=false;
+function changes(){
+  const selections=[], edits=[], removed=[];
+  for(const key of new Set([...baseline.keys(),...kept,...notes.keys()])){
+    const r=rows.get(key), prev=baseline.get(key) || {};
+    const ref={id:r.id,sample:sources[r.id].sample,scene:r.scene,in:r.in,out:end(r)};
+    if(kept.has(key) && !prev.kept) selections.push({...ref,why:r.why});
+    if(!kept.has(key) && prev.kept) removed.push({...ref,field:'kept'});
+    if(notes.has(key) && notes.get(key)!==prev.text) edits.push({...ref,text:notes.get(key)});
+    if(!notes.has(key) && prev.text) removed.push({...ref,field:'text'});
+  }
+  return {version,selections,...(edits.length?{notes:edits}:{}),...(removed.length?{removed}:{})};
+}
 function updateExport() {
-  $('save').textContent = notes.size && !kept.size ? '导出说明 · ' + notes.size :
-    '导出标记 · ' + kept.size + (notes.size ? '　说明 · ' + notes.size : '');
-  $('save').disabled = !kept.size && !notes.size;
+  const {selections,notes:edits=[],removed=[]}=changes();
+  const count=selections.length+edits.length+removed.length;
+  $('save').textContent=count?'导出修改 · '+count:'导出修改';
+  $('save').disabled=!count;
+  return count;
 }
 function saveDraft() {
-  updateExport();
+  const count=updateExport();
   try {
-    if (kept.size || notes.size) localStorage.setItem(storageKey, JSON.stringify({
-      kept:[...kept].map(markKey), notes:[...notes].map(([r,text]) => [markKey(r),text])
-    }));
+    if(count) localStorage.setItem(storageKey,JSON.stringify({kept:[...kept],notes:[...notes]}));
     else localStorage.removeItem(storageKey);
-    $('draft').textContent = kept.size || notes.size ? '已在此浏览器暂存，重新打开本页可恢复。请导出后交给 Codex。' : '';
-    unsaved = false;
+    $('draft').textContent=count?'本页已暂存。导出修改交给 Codex 后，其他版本才能看到。':'';
+    unsaved=false;
   } catch {
-    $('draft').textContent = '浏览器无法暂存。请在关闭前导出标记。';
-    unsaved = true;
+    $('draft').textContent='浏览器无法暂存。请在关闭前导出修改。';
+    unsaved=!!count;
   }
 }
 try {
-  const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
-  if (saved) {
-    const rows = new Map([...highlights,...scenes].map(r => [markKey(r), r]));
-    for (const key of Array.isArray(saved) ? saved : saved.kept) if (rows.has(key)) kept.add(rows.get(key));
-    for (const [key,text] of saved.notes || []) {
-      if (rows.has(key) && typeof text === 'string' && text.trim() && text.length <= 500) notes.set(rows.get(key), text);
-    }
-    if (kept.size || notes.size) $('draft').textContent = '已恢复本页的 ' + kept.size + ' 条标记、' + notes.size + ' 条说明。';
+  const draft=JSON.parse(localStorage.getItem(storageKey)||'null');
+  if(draft){
+    const validKept=draft.kept.filter(key=>rows.has(key));
+    const validNotes=draft.notes.filter(([key,text])=>rows.has(key)&&typeof text==='string'&&text.trim()&&text.length<=500);
+    kept.clear();notes.clear();
+    for(const key of validKept) kept.add(key);
+    for(const [key,text] of validNotes) notes.set(key,text);
+    $('draft').textContent='已恢复本页暂存的修改，跨版本使用请导出后交给 Codex。';
   }
 } catch {
-  $('draft').textContent = '未能读取浏览器暂存。请在关闭前导出标记。';
+  $('draft').textContent='未能读取浏览器暂存。请在关闭前导出修改。';
 }
-const end = r => r.out ?? r.in + r.dur;
 const span = r => r.in.toFixed(3) + ' – ' + end(r).toFixed(3) + ' s';
 $('summary').textContent = Object.keys(sources).length + ' 条视频　·　时间均为原片秒数';
 $('warnings').textContent = warnings.length ? warnings.join('　') + '，请查 logs/scenes.jsonl' : '';
 $('best').textContent = '推荐片段 ' + highlights.length;
 $('all').textContent = '全部镜头 ' + scenes.length;
+$('saved').textContent = '已记录 ' + saved.length;
+$('saved').hidden = !saved.length;
+const labelFor = r => sources[r.id].name + (r.scene?' · 第 '+r.scene+' 镜':' · 原片选段');
 $('best').disabled = !highlights.length;
 if (!highlights.length) $('warnings').textContent += ' 暂无推荐，可直接从全部镜头中标记。';
 function redraw() {
   $('best').setAttribute('aria-pressed', items === highlights);
   $('all').setAttribute('aria-pressed', items === scenes);
-  $('keep').setAttribute('aria-pressed', kept.has(current));
-  $('keep').textContent = kept.has(current) ? '✓ 已标记' : (current.dur ? '＋ 标记保留' : '＋ 保留整镜');
+  $('saved').setAttribute('aria-pressed',items===saved);
+  $('keep').setAttribute('aria-pressed', kept.has(markKey(current)));
+  $('keep').textContent = kept.has(markKey(current)) ? '✓ 已标记' : (current.dur || !current.scene ? '＋ 标记保留' : '＋ 保留整镜');
   updateExport();
   const filter = $('filter').value.trim().toLowerCase(), list = $('list');
   list.replaceChildren();
   items.forEach((r, i) => {
-    const label = sources[r.id].name + ' · 第 ' + r.scene + ' 镜';
-    if (![label, r.id, r.why ?? '', notes.get(r)].join(' ').toLowerCase().includes(filter)) return;
+    const label=labelFor(r), desc=baseline.get(markKey(r))?.description;
+    const haystack=[label,r.id,r.why,notes.get(markKey(r)),desc].join(' ').toLowerCase();
+    if(!filter.split(/\s+/).every(word=>haystack.includes(word))) return;
     const button = document.createElement('button');
     button.setAttribute('aria-pressed', current === r);
     button.innerHTML = '<b></b><span></span><div><time></time><small></small></div>';
-    button.querySelector('b').textContent = kept.has(r) ? '✓' : String(i+1).padStart(2,'0');
+    button.querySelector('b').textContent = kept.has(markKey(r)) ? '✓' : String(i+1).padStart(2,'0');
     button.querySelector('span').textContent = label;
-    button.classList.toggle('noted', notes.has(r));
+    button.classList.toggle('noted', notes.has(markKey(r)));
     button.querySelector('time').textContent = span(r);
-    button.querySelector('small').textContent = r.why ?? (r.id + (sources[r.id].duplicate_of ? ' · 相同副本' : ''));
+    button.querySelector('small').textContent = notes.get(markKey(r)) || desc || r.why || (r.id + (sources[r.id].duplicate_of ? ' · 相同副本' : ''));
     button.onclick = () => show(r);
     list.append(button);
   });
@@ -127,15 +150,17 @@ function show(r, from = null) {
   const src = sources[r.id];
   player.pause();
   $('message').textContent = '';
-  $('name').textContent = src.name + ' · 第 ' + r.scene + ' 镜';
-  $('note').value = notes.get(r) || '';
+  $('name').textContent = labelFor(r);
+  $('note').value = notes.get(markKey(r)) || '';
   $('range').textContent = span(r);
   $('reason').textContent = r.id + '　' + (src.audio ? '' : '无音轨　') +
-    (r.why ? r.why + ' · 参考位置 ' + r.at.toFixed(3) + ' s' : '完整镜头，留意动作前后的停顿');
+    (r.why ? r.why + ' · 参考位置 ' + r.at.toFixed(3) + ' s' : r.scene?'完整镜头，留意动作前后的停顿':'按原片时间回看，不随分镜边界改变');
+  const desc=baseline.get(markKey(r))?.description;
+  if(desc) $('reason').textContent += '　看片记录 · '+desc;
   const start = from ? Math.max(r.in, from.in - 2) : r.in;
   const stop = from ? Math.min(end(r), end(from) + 2) : end(r);
   if (from) $('reason').textContent = r.id + '　回看 ' + span({in:start,out:stop}) + '，点当前行可从整镜开头播放。';
-  $('keep').title = r.dur ? '标记这段推荐' : '标记整个镜头';
+  $('keep').title = r.dur || !r.scene ? '标记这段' : '标记整个镜头';
   player.src = r.preview || src.uri + '#t=' + start + ',' + stop;
   redraw();
 }
@@ -143,33 +168,31 @@ player.onerror = () => $('message').textContent = '浏览器无法播放。请�
 $('filter').oninput = redraw;
 $('note').oninput = e => {
   const text = e.target.value.trim();
-  if (text) notes.set(current, text); else notes.delete(current);
-  $('list').querySelector('[aria-pressed=true]')?.classList.toggle('noted', !!text);
+  if (text) notes.set(markKey(current), text); else notes.delete(markKey(current));
+  const active=$('list').querySelector('[aria-pressed=true]');
+  active?.classList.toggle('noted',!!text);
+  if(active) active.querySelector('small').textContent=text || baseline.get(markKey(current))?.description || current.why || current.id;
   saveDraft();
 };
-for (const [id, rows] of [['best',highlights], ['all', scenes]]) {
+for (const [id, rows] of [['best',highlights], ['all', scenes], ['saved',saved]]) {
   $(id).onclick = () => {
     if (items === rows) return;
     items = rows;
     $('filter').value = '';
-    const match = items.find(r => r.id === current.id && r.scene === current.scene);
-    if (rows === scenes) show(match, current);
-    else show(context || match || items[0]);
+    const match=items.find(r=>markKey(r)===markKey(current)) ||
+      items.find(r=>r.id===current.id && r.in<=current.in && end(r)>current.in);
+    if(rows===scenes && match && current.scene) show(match,current);
+    else show((items.includes(context) && context) || match || items[0]);
     $('list').querySelector('[aria-pressed=true]').scrollIntoView({block:'nearest'});
   };
 }
 $('keep').onclick = () => {
-  if (kept.has(current)) kept.delete(current); else kept.add(current);
+  if (kept.has(markKey(current))) kept.delete(markKey(current)); else kept.add(markKey(current));
   saveDraft();
   redraw();
 };
 $('save').onclick = () => {
-  const ref = ({id,scene,in:start,out,dur}) => ({
-    id, sample:sources[id].sample, scene, in:start, out:out ?? +(start+dur).toFixed(9)
-  });
-  const selections = [...kept].map(r => ({...ref(r),why:r.why}));
-  const payload = {version,selections};
-  if (notes.size) payload.notes = [...notes].map(([r,text]) => ({...ref(r),text}));
+  const payload=changes();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)], {type:'application/json'}));
   a.download = version + '-selects.json';
@@ -177,7 +200,7 @@ $('save').onclick = () => {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   unsaved = false;
 };
-window.onbeforeunload = e => { if (unsaved && (kept.size || notes.size)) { e.preventDefault(); e.returnValue = ''; } };
+window.onbeforeunload = e => { if (unsaved) { e.preventDefault(); e.returnValue = ''; } };
 show(current);
 </script>
 </html>

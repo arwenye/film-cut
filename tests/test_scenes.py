@@ -329,6 +329,52 @@ class Scenes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "scan"):
             scenes.check_marks(p, path, data)
 
+    def test_save_delta_preserves_other_sources_and_rejects_old_edits(self):
+        p = self.p
+        for name in ("a.mp4", "b.mp4"):
+            self.video(name, "smptebars=s=160x90:d=2")
+        scan(p, [], False)
+        data = catalog(p)
+        a, b = data
+        path = p / "marks.json"
+
+        def store(report, notes=(), keep=(), remove=()):
+            def ref(key):
+                return {
+                    "id": key,
+                    "scene": 1,
+                    "in": 0,
+                    "out": 2,
+                    "sample": data[key]["sample"],
+                }
+
+            write(
+                path,
+                {
+                    "version": report["version"],
+                    "selections": [ref(k) for k in keep],
+                    "notes": [{**ref(k), "text": t} for k, t in notes],
+                    "removed": [{**ref(k), "field": f} for k, f in remove],
+                },
+            )
+            return scenes.check_marks(p, path, data, save=True)
+
+        _, old = self.run_scenes()
+        store(old, [(a, "最初"), (b, "同名副本")], [a])
+        _, new = self.run_scenes(a)
+        store(new, [(a, "修改")], remove=[(a, "kept")])
+        with self.assertRaisesRegex(ValueError, "已更新"):
+            store(old, [(a, "旧版覆盖")])
+        file = p / "edit/scene-notes.json"
+        rows = {r["id"]: r for r in read(file)}
+        self.assertEqual(rows[a]["text"], "修改")
+        self.assertNotIn("kept", rows[a])
+        self.assertEqual(rows[b]["text"], "同名副本")
+        self.assertTrue(list((p / "history").glob("*/scene-notes.json")))
+        _, latest = self.run_scenes(a)
+        store(latest, remove=[(a, "text")])
+        self.assertEqual(read(file), [rows[b]])
+
     def test_short_shots_and_safe_page(self):
         name = "短镜头.mp4"
         self.video(name, "color=black:s=160x90:d=0.6")

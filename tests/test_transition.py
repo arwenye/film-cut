@@ -10,10 +10,10 @@ import unittest
 from array import array
 from pathlib import Path
 
-from filmcut import grading, joins
+from filmcut import config, grading, joins
 from filmcut.core import current, decision, digest, ff, init, probe, read, state, write
 from filmcut.media import scan
-from filmcut.render import render
+from filmcut.render import render, window
 from filmcut.transition import estimate
 
 
@@ -114,6 +114,139 @@ class Transitions(unittest.TestCase):
         ]
         write(self.tl, {"shots": shots})
         return shots
+
+    def test_local_review_uses_film_clock_and_does_not_publish(self):
+        shots = self.scene()
+        p = self.p
+        ff(
+            p,
+            "-f",
+            "lavfi",
+            "-i",
+            "anoisesrc=d=3:seed=8:a=0.15:r=48000",
+            p / "raw/sound.wav",
+        )
+        scan(p, [], False)
+        key = next(
+            k for k, v in read(p / "edit/catalog.json").items() if v["kind"] == "audio"
+        )
+        cue = {
+            "id": key,
+            "in": 0,
+            "at": 0,
+            "dur": 3,
+            "db": 0,
+            "fade_out": 1,
+            "rights": "测试噪声",
+        }
+        write(p / "edit/music.json", {"cues": [cue]})
+        write(p / "edit/subtitles.srt", "1\n00:00:02,300 --> 00:00:02,600\nON CLOCK\n")
+        tl = {
+            "shots": shots,
+            "protect": [[1.9, 2.15]],
+            "layers": [
+                {**cue, "at": 2.55, "dur": 0.45, "fade_out": 0, "role": "ambience"}
+            ],
+        }
+        write(self.tl, tl)
+        before = state(p)
+        cache = p / "cache/part"
+        report = p / "edit/checks.md"
+        write(report, "original")
+        w = window(p, cache, tl, config.project(p), 2.0, 2.8)
+        self.assertEqual(w["frames"], 20)
+        self.assertEqual((cache / "list.txt").read_text().count("file "), 1)
+        preview = p / w["review"]
+        sound = audio(preview)
+        self.assertGreater(level(sound, 0.62), level(sound, 0.02) * 1.5)
+        raw = subprocess.check_output(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-i",
+                preview,
+                "-vf",
+                "scale=192:108",
+                "-pix_fmt",
+                "rgb24",
+                "-f",
+                "rawvideo",
+                "-",
+            ]
+        )
+        size = 192 * 108 * 3
+        self.assertGreater(max(raw[10 * size : 11 * size : 3]), max(raw[:size:3]) + 15)
+        r = self.cli("preview", "2", "--effect", "fade", "--full")
+        folder = (p / r["review"]).parent
+        for name in ("before", "after"):
+            self.assertEqual(len(frames(folder / (name + ".mp4"))), 75)
+        self.assertEqual(read(self.tl), tl)
+        self.assertEqual(report.read_text(), "original")
+        self.assertEqual(state(p), before)
+        write(p / "edit/subtitles.srt", "")
+        self.assertIn("重新预览", self.cli("apply", r["trial"], fail=True))
+
+    def test_roll_uses_master_and_restores_only_the_reviewed_edit(self):
+        shots = self.scene()
+        tl = {"shots": shots, "protect": [[0.75, 1.25]]}
+        write(self.tl, tl)
+        self.assertIn("保护区", self.cli("preview", "1", "--shift", "-5", fail=True))
+        shots[1].update(audio_id=shots[0]["id"], audio_in=2)
+        write(self.tl, tl)
+        self.assertIn("移出", self.cli("preview", "1", "--shift", "26", fail=True))
+        r = self.cli("preview", "1", "--shift", "-5", "--effect", "fade")
+        self.assertEqual(read(self.tl), tl)
+        self.cli("apply", r["trial"])
+        new = read(self.tl)["shots"]
+        self.assertEqual([x["dur"] for x in new], [0.8, 1.2, 1])
+        self.assertEqual(new[0]["transition"]["to"], [shots[1]["id"], 0.8])
+        self.assertEqual(new[1]["audio_in"], 1.8)
+        self.assertEqual(new[2], shots[2])
+        self.cli("restore", r["trial"])
+        self.assertEqual(read(self.tl), tl)
+
+    def test_preview_keeps_frames_across_matrix_tag_changes(self):
+        for i, chart in enumerate(("testsrc2", "smptebars")):
+            ff(
+                self.p,
+                "-f",
+                "lavfi",
+                "-i",
+                chart + "=s=320x180:r=25:d=1",
+                "-c:v",
+                "libx264",
+                self.p / f"raw/{i}.mp4",
+            )
+        scan(self.p, [], False)
+        tl = {
+            "shots": [
+                {"id": key, "in": 0, "dur": 1, "why": "合成"}
+                for key in read(self.p / "edit/catalog.json")
+            ]
+        }
+        result = window(
+            self.p, self.p / "cache/part", tl, config.project(self.p), 0.2, 1.8
+        )
+        self.assertEqual(len(frames(self.p / result["review"])), 40)
+
+    def test_find_nonadjacent_shots_and_skip_repeat(self):
+        shots = self.scene()
+        shots[0]["in"] = 0
+        shots[2]["id"] = shots[0]["id"]
+        shots.append(shots[0].copy())
+        write(self.tl, {"shots": shots})
+        before = state(self.p)
+        result = self.cli("find", "--from", "1")
+        self.assertEqual(result["pairs"], [[1, 3], [1, 2]])
+        folder = (self.p / result["review"]).parent
+        pair = read(folder / "pairs.json")[0]
+        self.assertEqual(pair["cut"], 1)
+        self.assertEqual(len(frames(folder / pair["file"])), 50)
+        self.assertEqual(state(self.p), before)
+        self.assertEqual(shots, read(self.tl)["shots"])
+        self.assertIn("选片页", self.cli("find", "--scenes", "../x", fail=True))
+        self.assertIn("候选", self.cli("find", "--pool", "1", "5", fail=True))
 
     def test_direction_and_ambiguous_reference(self):
         # Alternating stripes distinguish a moving picture from a stationary wipe.

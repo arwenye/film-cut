@@ -83,7 +83,7 @@ python3.12 -m filmcut projects/try config --preset essay --dry-run
 
 > 把下午的素材自动分镜，挑六段让我听听现场声。别漏掉动作结束后安静下来的地方。
 
-[分镜选片](docs/scenes.md)在盘点后按需运行。重复文件只推荐一次，动作和停顿都能入选。切回原片能直接看前后几秒。标记可在同一浏览器重开原页时恢复，也能导出交给 Codex。原片、场记和已审剪辑都保持原样。
+[分镜选片](docs/scenes.md)在盘点后按需运行。重复文件只推荐一次，动作和停顿都能入选。切回原片能直接看前后几秒。点「导出修改」交给 Codex 保存。下次说“找车窗上的雨”，能查本片的导演说明和看片记录，重新分镜后仍可回看原段。原片、场记和已审剪辑都保持原样。
 
 ## 对齐多机位，只改指定镜头
 
@@ -91,7 +91,7 @@ python3.12 -m filmcut projects/try config --preset essay --dry-run
 
 > 只换第 2 镜的画面，保留原声和字幕。对比上次看过的版本，其他地方变化就停。
 
-[多机位对齐与局部返修](docs/sync-revision.md)支持按共同录音自动找偏移、试听和恢复。局部返修能指定镜号、锁定轨道，核对两版实际的声画和字幕。保护适用于等长、切点不动的返修。
+[多机位对齐与局部返修](docs/sync-revision.md)支持按共同录音自动找偏移、试听和恢复。用同一个播放器对照多个角度，点画面切机位，导出保留主声的镜头草案。局部返修能指定镜号、锁定轨道，核对两版实际的声画和字幕。保护适用于等长、切点不动的返修。
 
 ## 换风格或只调一项
 
@@ -104,6 +104,14 @@ python3.12 -m filmcut projects/try config --preset essay --dry-run
 > 参考这段视频第 8 到 16 秒的暮色。让手机拍的两条先靠近相机，屋里的灯保留暖色。先看效果。
 
 [试色室](docs/color.md)接受本地截图或参考视频。用同一帧比较当前版、统一机位、参考风格。只想统一不同设备的颜色也可以。试色不改原片和剪辑单，采纳后可以恢复。第一版适合已确认的 SDR 素材。
+
+也可以说“检查晚餐这场，标出切机位时脸色突然变化的地方”。[色彩连续性检查](docs/color.md#检查镜头之间有没有突然变色)提供接点对照。通过镜头表审核后可[交给 DaVinci Resolve](docs/color.md#在-davinci-resolve-里继续调色)，用原片时间线继续逐镜调色。
+
+## 找下一镜，试切几帧
+
+> 从推门这一下接到街上，挑几组让我看。选好后试试提前 5 帧，带上声音和字幕。
+
+[主动找接镜](docs/transitions.md#让-codex-主动找两镜)先给最多三组原声短样。排进剪辑单后，可以[按帧调整切点](docs/transitions.md#把切点提前几帧)，也可以单看任意时段的[完整声画](docs/transitions.md#完整声画预览)。确认前保留当前剪辑。
 
 ## 把喜欢的转场存起来
 
@@ -176,6 +184,6 @@ python3.12 -m filmcut projects/try config --preset essay --dry-run
 
 Python 3.11+ 标准库配合 FFmpeg、FFprobe 完成基础流程。NumPy 波形同步、Whisper 转写、librosa 测拍和 Remotion 包装为可选项。镜头解读、音乐选择、同步点、事实和审美依靠导演与 Codex 共同确认。CLI 读取剪辑单执行，单独运行不会自动理解整盘视频。
 
-目前面向整数帧率、六种画幅的 SDR 与 HDR、立体声网络放映。照片可盘点并用于封面。未集成剪映草稿、专业调色、院线母版或外部生成 API。粗剪和成片每次重新编码，先评估磁盘和耗时。
+目前面向整数帧率、六种画幅的 SDR 与 HDR、立体声网络放映。照片可盘点并用于封面。Resolve 交接使用 FCPXML 和分层 LUT，实机导入待验证。未集成剪映草稿、院线母版或外部生成 API。粗剪和成片每次重新编码，先评估磁盘和耗时。
 
 流程参考 [vlog-cut](https://github.com/hahadu4520/vlog-cut) 的分段审核和 [vlog-jianying-one-stop](https://github.com/iamcrisiloveyoutoo-commits/vlog-jianying-one-stop/blob/main/references/bgm-auto.md) 的无配乐版与对白保护思路。工程代码和技能独立编写，运行不需要安装这两个项目。

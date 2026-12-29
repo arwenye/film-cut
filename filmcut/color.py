@@ -3,9 +3,9 @@
 import json
 from pathlib import Path
 
-from . import config, grading
-from .core import check, ff, num, probe, read, stamp, write
-from .edit import region
+from . import config, continuity, grading, resolve
+from .core import check, current, ff, num, probe, read, stamp, state, write
+from .edit import plan, region
 from .media import IMAGE, VIDEO, catalog
 from .render import picture_filters
 from .trials import commit, context, set_layer
@@ -14,6 +14,15 @@ from .trials import commit, context, set_layer
 def options(commands):
     cmd = commands.add_parser("color", help="本地参考分析、机位匹配与风格试色")
     modes = cmd.add_subparsers(dest="action", required=True)
+    inspect = modes.add_parser("check", help="检查已调色的相邻镜头")
+    inspect.add_argument("--cuts", nargs="+", type=int, help="只检查这些镜头之后的切点")
+    inspect.add_argument(
+        "--confirm-sdr", action="store_true", help="已核实缺标签视频是 SDR"
+    )
+    handoff = modes.add_parser("resolve", help="交接已确认的镜头表、原片与分层 LUT")
+    handoff.add_argument(
+        "--4k", dest="uhd", action="store_true", help="按工程画幅设置 4K 时间线"
+    )
     for name, help_text in (
         ("analyze", "仅看参考风格"),
         ("preview", "试色，不改镜头表"),
@@ -349,6 +358,17 @@ def preview(p, folder, a, reference, warnings):
 
 
 def color(p, a):
+    if a.action in ("resolve", "check"):
+        if a.action == "resolve":
+            check(
+                current(p, state(p)) in ("rough", "screen", "final"),
+                "请先确认当前镜头表 edit",
+            )
+        cfg = config.project(p)
+        tl, data, *_ = plan(p, cfg=cfg, trial=read(p / "edit/timeline.json"))
+        if a.action == "check":
+            return continuity.review(p, tl, data, cfg, a)
+        return resolve.export(p, tl, data, cfg, a.uhd)
     if a.action in ("apply", "restore"):
         return commit(
             p,

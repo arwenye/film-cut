@@ -11,7 +11,7 @@ from statistics import median
 from typing import NamedTuple
 from urllib.parse import quote
 
-from . import config, delivery
+from . import config, delivery, scene_notes
 from .core import check, data_hash, digest, ff, num, read, stamp, write
 from .media import verify_source
 
@@ -19,7 +19,19 @@ from .media import verify_source
 def options(commands):
     cmd = commands.add_parser("scenes", help="自动分镜并推荐值得回看的片段")
     cmd.add_argument("ids", nargs="*", help="素材 ID，省略时分析已盘点的全部视频")
-    cmd.add_argument("--marks", type=Path, help="只核对选片页导出的标记文件")
+    action = cmd.add_mutually_exclusive_group()
+    action.add_argument("--marks", type=Path, help="核对选片页导出的标记文件")
+    action.add_argument("--find", metavar="词", help="从本片已记录的选段查找，空格分词")
+    action.add_argument(
+        "--describe",
+        nargs=3,
+        metavar=("起秒", "止秒", "描述"),
+        action="append",
+        help="给一个视频的源时间段记下看片描述，可重复",
+    )
+    cmd.add_argument(
+        "--save", action="store_true", help="把核对通过的 --marks 变更记入本片"
+    )
     cmd.add_argument("--limit", type=int, default=12, help="最多推荐几段，默认 12")
     cmd.add_argument(
         "--threshold",
@@ -319,15 +331,25 @@ def preview(p, cache, pick, src, fps):
     return "../" + cache.name + "/" + dst.name
 
 
-def check_marks(p, path, data):
+def report_path(p, version):
+    check(
+        isinstance(version, str) and re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{6}", version),
+        "请提供选片页的版本编号",
+    )
+    path = p / "cache/scenes" / version / "scenes.json"
+    check(path.is_file(), "未找到对应选片版本，请核对工程或重新选片")
+    return path
+
+
+def check_marks(p, path, data, *, save=False):
     marks = read(path.expanduser())
     check(
         isinstance(marks, dict)
         and isinstance(marks.get("version"), str)
-        and re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{6}", marks["version"])
         and isinstance(marks.get("selections"), list)
         and isinstance(marks.get("notes", []), list)
-        and (marks["selections"] or marks.get("notes")),
+        and isinstance(marks.get("removed", []), list)
+        and (marks["selections"] or marks.get("notes") or marks.get("removed")),
         "需要选片页导出的版本和保留标记或镜头说明",
     )
     notes = marks.get("notes", [])
@@ -339,20 +361,16 @@ def check_marks(p, path, data):
             and len(note["text"]) <= 500,
             f"第 {i} 条镜头说明需为 1–500 字的文字",
         )
-    base = p / "cache/scenes" / marks["version"]
-    check((base / "scenes.json").is_file(), "未找到对应选片版本，请核对工程或重新选片")
-    report = read(base / "scenes.json")
+    source = report_path(p, marks["version"])
+    report = read(source)
+    previous = {scene_notes.span(r): r for r in report.get("saved", [])}
     ranges = {
-        (
-            r["id"],
-            r["scene"],
-            r["in"],
-            round(r["out"] if "out" in r else r["in"] + r["dur"], 9),
-        )
-        for rows in (report["scenes"], report["highlights"])
+        (r["scene"], scene_notes.span(r))
+        for rows in (report["scenes"], report["highlights"], report.get("saved", []))
         for r in rows
     }
-    entries = marks["selections"] + notes
+    removed = marks.get("removed", [])
+    entries = marks["selections"] + notes + removed
     for i, mark in enumerate(entries, 1):
         check(
             isinstance(mark, dict) and isinstance(mark.get("id"), str),
@@ -370,20 +388,31 @@ def check_marks(p, path, data):
         check(
             type(mark.get("scene")) is int
             and (
-                key,
                 mark["scene"],
-                num(mark.get("in")),
-                round(num(mark.get("out")), 9),
+                (key, num(mark.get("in")), round(num(mark.get("out")), 9)),
             )
             in ranges,
             f"第 {i} 条标记不在该版选片范围内",
         )
     for key in {mark["id"] for mark in entries}:
         verify_source(key, data[key])
+    for r in removed:
+        check(
+            r.get("field") in ("kept", "text")
+            and r["field"] in previous.get(scene_notes.span(r), {}),
+            "只能取消本页已有的标记或说明",
+        )
+    changes = [
+        *((scene_notes.span(r), "kept", True) for r in marks["selections"]),
+        *((scene_notes.span(r), "text", r["text"]) for r in notes),
+        *((scene_notes.span(r), r["field"], None) for r in removed),
+    ]
     return {
+        **(scene_notes.save(p, data, changes, previous) if save else {}),
+        **({"removed": len(removed)} if removed else {}),
         "matched": len(marks["selections"]),
         **({"notes": len(notes)} if notes else {}),
-        "review": (base / "index.html").relative_to(p).as_posix(),
+        "review": source.with_name("index.html").relative_to(p).as_posix(),
     }
 
 
@@ -393,15 +422,23 @@ def execute(p, args):
     index = p / "edit/catalog.json"
     check(index.is_file(), "请先运行 scan 盘点视频")
     data = read(index)
+    save = getattr(args, "save", False)
+    check(not save or args.marks, "--save 需要同时指定 --marks 文件")
     if args.marks:
         check(not args.ids, "核对标记时请省略素材 ID")
-        return check_marks(p, args.marks, data)
+        return check_marks(p, args.marks, data, save=save)
     keys = list(dict.fromkeys(args.ids)) or [
         k for k, r in data.items() if r["kind"] == "video"
     ]
     check(keys, "未找到视频，请先 scan 视频所在目录")
     for key in keys:
         check(key in data and data[key]["kind"] == "video", f"{key} 不是已盘点的视频")
+    if getattr(args, "find", None) is not None:
+        return scene_notes.find(p, data, set(args.ids), args.find, args.limit)
+    if getattr(args, "describe", None):
+        check(len(args.ids) == 1, "请指定一个视频 ID 和要记录的源时间")
+        return scene_notes.describe(p, data, keys[0], args.describe)
+    for key in keys:
         verify_source(key, data[key])
     cfg = config.project(p)
     lo, hi = cfg.get("shot_seconds", [4, 14])
@@ -492,6 +529,9 @@ def execute(p, args):
         "highlights": highlights,
         "warnings": issues,
     }
+    saved = scene_notes.for_page(p, sources)
+    if saved:
+        report["saved"] = saved
     write(folder / "scenes.json", report)
     # Absolute paths belong only on the local review page, never in exported selections.
     for key, src in sources.items():
@@ -510,6 +550,8 @@ def execute(p, args):
         "highlights": len(highlights),
         "review": (folder / "index.html").relative_to(p).as_posix(),
     }
+    if saved:
+        summary["saved"] = len(saved)
     if issues:
         summary.update(warnings=len(issues), log=log)
     record(**summary)

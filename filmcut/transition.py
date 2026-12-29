@@ -5,12 +5,13 @@ import json
 from itertools import pairwise
 from pathlib import Path
 
-from . import config, delivery, joins
+from . import config, delivery, joins, pairs
 from .core import check, ff, probe, read, stamp, write
 from .edit import plan
 from .media import VIDEO
 from .render import segment
-from .trials import commit, context, load_trial, set_layer
+from .render import window as render_window
+from .trials import commit, context, load_trial, screen_context, set_layer, trim_fields
 
 
 def options(commands):
@@ -18,12 +19,25 @@ def options(commands):
         "transition", help="参考拆解、接点试听和个人转场库"
     ).add_subparsers(dest="action", required=True)
     sub.add_parser("list", help="查看内置方式和个人配方")
+    find = sub.add_parser("find", help="在剪辑单或分镜候选里试接两镜")
+    find.add_argument("--scenes", help="选片页版本编号，按推荐片段顺序")
+    find.add_argument("--pool", type=int, nargs="+", help="挑选一组镜号，最多 24 镜")
+    find.add_argument("--from", dest="anchor", type=int, help="指定第一镜")
     study = sub.add_parser("study", help="拆解一小段本地参考视频")
     study.add_argument("reference", type=Path)
     study.add_argument("--start", type=float, required=True)
     study.add_argument("--end", type=float, required=True)
     preview = sub.add_parser("preview", help="对比一个接点，不改工程")
     preview.add_argument("after", type=int, help="在第几个镜头之后，从 1 开始")
+    preview.add_argument(
+        "--full", action="store_true", help="带配乐、独立音轨、包装和字幕对照"
+    )
+    preview.add_argument(
+        "--shift",
+        type=int,
+        default=0,
+        help="滚动修剪帧数，负数提前，正数延后，含完整声画",
+    )
     preview.add_argument("--preset", help="使用个人转场库中的名字")
     save = sub.add_parser("save", help="以新名字收藏参数，不保存素材")
     save.add_argument("name")
@@ -220,35 +234,39 @@ def excerpt(p, folder, tl, cfg, after, name, window):
             following,
         )
         parts.append(path)
-    write(folder / "list.txt", "".join(f"file '{s.name}'\n" for s in parts))
-    ff(
-        p,
-        "-f",
-        "concat",
-        "-safe",
-        "1",
-        "-i",
-        "list.txt",
-        "-c:v",
-        "copy",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-movflags",
-        "+faststart",
-        name + ".mp4",
-        cwd=folder,
-    )
-    video = probe(p, folder / (name + ".mp4"))["streams"][0]
-    check(
-        int(video.get("nb_frames", 0)) == round((left["dur"] + right["dur"]) * fps),
-        "预览帧数不一致",
-    )
+    pairs.stitch(p, folder, parts, name, round((left["dur"] + right["dur"]) * fps))
     for path in parts:
         path.unlink()
     (folder / "list.txt").unlink()
     return left["dur"]
+
+
+def roll(p, tl, cfg, i, shift):
+    """Move a boundary on the same clock. Preserve sync anchors and total duration."""
+    verified, _, _, _, protect = plan(p, cfg=cfg, trial=copy.deepcopy(tl))
+    fps = verified["fps"]
+    a, b = verified["shots"][i - 1 : i + 1]
+    delta = shift / fps
+    pos = round(sum(x["dur"] for x in tl["shots"][:i]) * fps) / fps
+    lo, hi = sorted((pos, pos + delta))
+    if any(l < hi and r > lo for l, r in protect):
+        ka, ta = joins.sound(a)
+        kb, tb = joins.sound(b)
+        check(
+            ka == kb
+            and abs(ta + a["dur"] - tb) < 1e-6
+            and a.get("db", 0) == b.get("db", 0)
+            and not joins.at(a)["audio_seconds"],
+            "移动切点会改变保护区主声，请保留原切点或对齐连续主声",
+        )
+    left, right = tl["shots"][i - 1 : i + 1]
+    left["dur"] = (round(a["dur"] * fps) + shift) / fps
+    right["dur"] = (round(b["dur"] * fps) - shift) / fps
+    check(min(left["dur"], right["dur"]) >= 0.04, "切点移出相邻镜头，请减少帧数")
+    for k in ("in", "audio_in"):
+        if k in right:
+            right[k] = round(right[k] + delta, 9)
+    return delta
 
 
 def preview(p, folder, a, library):
@@ -272,20 +290,42 @@ def preview(p, folder, a, library):
         if value == joins.CUT
         else {"to": [right["id"], right["in"]], "recipe": value}
     )
-    check(old != new, "接点没有变化，保留当前版即可")
+    check(a.shift or old != new, "接点没有变化，保留当前版即可")
     proposal = copy.deepcopy(tl)
+    delta = 0
+    if a.shift:
+        a.full = True
+        delta = roll(p, proposal, cfg, i, a.shift)
+        if new:
+            new["to"][1] = proposal["shots"][i]["in"]
     set_layer(proposal["shots"][i - 1], "transition", new, joins.validate)
     window = (
         4 if max(joins.at(left)["audio_seconds"], value["audio_seconds"]) >= 2.99 else 3
     )
-    cut = excerpt(p, folder, proposal, cfg, i, "after", window)
-    excerpt(p, folder, tl, cfg, i, "before", window)
-    check(binding == context(p, read(path), config.project(p)), "工程有变，请重新预览")
-    write(
-        folder / "trial.json",
-        {"context": binding, "variants": {str(i): {"before": old, "after": new}}},
-    )
     time = sum(s["dur"] for s in tl["shots"][:i])
+    trial = {"context": binding, "variants": {str(i): {"before": old, "after": new}}}
+    if a.shift:
+        trial["trim"] = True
+        trial["variants"] = {
+            str(j + 1): {
+                "before": trim_fields(tl["shots"][j]),
+                "after": trim_fields(proposal["shots"][j]),
+            }
+            for j in (i - 1, i)
+        }
+    if a.full:
+        trial["screen"] = screen_context(p)
+        start = max(0, time + min(0, delta) - window)
+        end = min(sum(s["dur"] for s in tl["shots"]), time + max(0, delta) + window)
+        cut = time - start
+        for name, version in (("before", tl), ("after", proposal)):
+            render_window(p, folder, version, cfg, start, end, name + ".mp4")
+        check(trial["screen"] == screen_context(p), "混音、字幕或包装有变，请重新预览")
+    else:
+        cut = excerpt(p, folder, proposal, cfg, i, "after", window)
+        excerpt(p, folder, tl, cfg, i, "before", window)
+    check(binding == context(p, read(path), config.project(p)), "工程有变，请重新预览")
+    write(folder / "trial.json", trial)
 
     def label(v):
         count = sum(joins.frames(v, cfg["fps"]))
@@ -300,11 +340,14 @@ def preview(p, folder, a, library):
     payload = {
         "id": folder.name,
         "cut": cut,
+        "full": a.full,
         "time": round(time, 4),
         "index": i,
         "fps": cfg["fps"],
         "labels": [label(joins.at(left)), label(value)],
     }
+    if a.shift:
+        payload["labels"][1] += f" · {a.shift:+} 帧"
     html = Path(__file__).with_name("transition.html").read_text(encoding="utf8")
     write(
         folder / "index.html",
@@ -362,6 +405,8 @@ def transition(p, a):
         return {"saved": name, "recipe": value}
     folder = p / "cache/transition" / stamp()
     folder.mkdir(parents=True)
+    if a.action == "find":
+        return pairs.find(p, folder, a)
     if a.action == "study":
         return study(p, a, folder)
     return preview(p, folder, a, library)

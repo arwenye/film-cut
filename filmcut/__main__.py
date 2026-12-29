@@ -16,11 +16,11 @@ from . import (
     sync,
     transition,
 )
-from .core import STAGES, configure, decision, init, state, status
+from .core import STAGES, configure, decision, init, read, stamp, state, status
 from .edit import check_story, plan, transcribe
 from .library import shortlist
 from .media import inspect_range, relink, scan
-from .render import music_preview, render
+from .render import music_preview, render, window
 
 
 class Parser(argparse.ArgumentParser):
@@ -99,6 +99,9 @@ def main():
         cmd = commands.add_parser(name, help="记录导演通过或撤回的意见")
         cmd.add_argument("stage", choices=STAGES)
         cmd.add_argument("--note", required=True)
+    cmd = commands.add_parser("preview", help="按影片起止秒试看完整声画，不改工程")
+    cmd.add_argument("start", type=float)
+    cmd.add_argument("end", type=float)
     cmd = commands.add_parser("render", help="渲染对应版本")
     cmd.add_argument("stage", choices=("rough", "screen", "final"))
     cmd.add_argument(
@@ -173,6 +176,15 @@ def main():
         return transcribe(p, a.model, a.language)
     if a.command == "compare":
         return revision.compare(p, a.before, a.after, a.allow or [], a.lock or [])
+    if a.command == "preview":
+        return window(
+            p,
+            p / "cache/preview" / stamp(),
+            read(p / "edit/timeline.json"),
+            config.project(p),
+            a.start,
+            a.end,
+        )
     if a.command == "render":
         return render(
             p,
