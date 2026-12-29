@@ -218,6 +218,8 @@ def picture(doc, folder, tl, data, cfg):
             notes.append("手动还原 grade")
         if not doc.editable and (shot.get("transition") or shot.get("fade_black")):
             notes.append("重建转场或黑场")
+        if not doc.editable and "still" in shot:
+            notes.append("静帧仅随完整 resolve 交接，原片调色轨不含静帧")
         rows.append(
             {
                 "number": n,

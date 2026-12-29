@@ -279,6 +279,8 @@ def preview(p, folder, a, library):
         1 <= i < len(tl["shots"]), "请指定两个相邻镜头间的接点，例如 1 表示第 1 镜之后"
     )
     left, right = tl["shots"][i - 1 : i + 1]
+    if "still" in left or "still" in right:
+        a.full = True
     old = left.get("transition")
     base = joins.at(left)
     if a.preset is not None:
@@ -348,15 +350,21 @@ def preview(p, folder, a, library):
     }
     if a.shift:
         payload["labels"][1] += f" · {a.shift:+} 帧"
+    return comparison(p, folder, payload)
+
+
+def comparison(p, folder, payload):
     html = Path(__file__).with_name("transition.html").read_text(encoding="utf8")
     write(
         folder / "index.html",
-        html.replace("__TRIAL__", json.dumps(payload, ensure_ascii=False)),
+        html.replace(
+            "__TRIAL__", json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
+        ),
     )
     return {
         "review": (folder / "index.html").relative_to(p).as_posix(),
         "trial": folder.name,
-        "at": round(time, 4),
+        "at": payload["time"],
         "proposal": payload["labels"][1],
     }
 

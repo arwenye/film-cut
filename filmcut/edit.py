@@ -2,7 +2,7 @@ import importlib.util
 import re
 import sys
 
-from . import captions, config, delivery, grading, joins, motion, rhythm
+from . import captions, config, delivery, grading, joins, motion, rhythm, still
 from .core import check, num, read, run, stamp, state, write
 from .library import include_tracks
 from .media import catalog, verify_source
@@ -205,10 +205,12 @@ def plan(
         if c["role"] == "vo":
             protect.append((c["at"], c["at"] + c["dur"]))
     notes.extend(joins.inspect(tl["shots"], data, fps, protect))
+    holds = list(still.inspect(tl, data))
     if trial is not None and preview_folder is None:
         return tl, data, total, [], protect
     speech = speech_ranges(p, total, protect)
     labels, moments = rhythm.picture(tl, data, cuts[:-1], speech)
+    moments.extend(holds)
     cues = []
     music_first = cfg.get("music_priority") == "bgm_first"
     if music_first or finish or music_only:

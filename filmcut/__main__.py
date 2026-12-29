@@ -13,6 +13,7 @@ from . import (
     music,
     revision,
     scenes,
+    still,
     sync,
     transition,
 )
@@ -139,6 +140,7 @@ def main():
     scenes.options(commands)
     color.options(commands)
     transition.options(commands)
+    still.options(commands)
     motion_trial.options(commands)
     chatcut.options(commands)
     a = parser.parse_args()
@@ -161,6 +163,8 @@ def main():
         return motion_trial.execute(p, a)
     if a.command == "transition":
         return transition.transition(p, a)
+    if a.command == "still":
+        return still.execute(p, a)
     if a.command == "color":
         return color.color(p, a)
     if a.command == "sync":
