@@ -5,6 +5,7 @@ from itertools import pairwise
 from . import captions
 from .core import check, read, write
 from .music_analysis import analyze, dynamics
+from .music_harmony import chord_at
 from .music_scoring import arrange, breaks, withdraw
 from .music_transition import assess, conflicts, grid, transition
 
@@ -37,6 +38,10 @@ def compare(p, ids):
             f"- {key} · 全曲估计 {name} · 源秒乐句候选 "
             + ("、".join(f"{v['time']:g}" for v in info["phrases"]) or "待核")
         )
+        for part in info.get("form", []):
+            lines.append(
+                f"  - 源 {part['in']:g}–{part['out']:g} 秒 · " + part_label(part)
+            )
     for a, b in pairwise(edges):
         if a and b:
             lines.append("- " + assess(a[0], b[0], a[1], b[1])[2])
@@ -64,6 +69,14 @@ def voices(p, c, source):
     return vocals
 
 
+def part_label(part, *, short=False):
+    role = part["role"]
+    if role not in ("重复段", "未分段", "未定"):
+        role += "候选"
+    label = f"{part['group']} · {role}"
+    return label if short else f"{label}（{part['why']}）"
+
+
 def suggest(p, c, cues, source, protect, info):
     """Trim inwards only, preserving the original song-to-film offset."""
     start, length, at = c["in"], c["dur"], c["at"]
@@ -75,6 +88,15 @@ def suggest(p, c, cues, source, protect, info):
     sections = info.get("sections", [])
     if not sections:
         notes.append("无有效分段分析，可先运行 beats。仅按选段、对白和已知拍点检查。")
+    for part in info.get("form", []):
+        lo, hi = max(start, part["in"]), min(end, part["out"])
+        if hi > lo:
+            label = part_label(part)
+            if part["role"] in ("前奏", "间奏", "尾奏") and conflicts(lo, hi, vocals):
+                label += "，有歌声或歌词，复核段落用途"
+            notes.append(
+                f"成片 {at + lo - start:.2f}–{at + hi - start:.2f} 秒 · " + label
+            )
     for section in sections:
         lo, hi = max(start, section["in"]), min(end, section["out"])
         if hi <= lo:
@@ -117,6 +139,9 @@ def suggest(p, c, cues, source, protect, info):
         note = f"{label} {time:.3f} 秒 · 源 {edge:.3f} 秒 · " + (
             "、".join(hazards) or "已有渐变"
         )
+        if "chords" in info:
+            chord = chord_at(info, edge + sign * 0.01)
+            note += " · 局部和弦 " + (chord["name"] if chord else "待核")
         if fade in c:
             notes.append(note + f"。保留指定的 {c[fade]:g} 秒渐变。")
             trims.append(0)
@@ -335,6 +360,22 @@ def audition(p, cues, data, tl, total, protect, locked=False, order=None, rests=
         candidate, notes = suggest(p, c, plan, data[c["id"]], protect, info[c["id"]])
         options.append(candidate)
         point(f"第 {i + 1} 段", span(cues[i]), span(candidate), notes)
+        old = cues[i]
+        # The same source boundary can move when the second song is aligned.
+        jumps = []
+        for part in info[c["id"]].get("form", []):
+            t = part["in"]
+            if not old["in"] < t < old["in"] + old["dur"]:
+                continue
+            current = old["at"] + t - old["in"]
+            label = part_label(part, short=True)
+            if candidate["in"] <= t < candidate["in"] + candidate["dur"] - 1e-6:
+                proposed = candidate["at"] + t - candidate["in"]
+            else:
+                proposed = current
+                label += " · 仅当前"
+            jumps.append([current, proposed, label])
+        points[-1]["form"] = jumps
     for a, b, note in breaks(p, cues, tl, total, protect):
         point("对比原声", [a, b], [a, b], [note])
     return options, points

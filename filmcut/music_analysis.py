@@ -6,6 +6,8 @@ from statistics import median
 from .core import check, read, write
 from .library import include_tracks
 from .media import verify_source
+from .music_form import song_form
+from .music_harmony import NAMES, chords
 
 
 def dynamics(y, sr, beats):
@@ -89,6 +91,7 @@ def dynamics(y, sr, beats):
                 "in": start,
                 "out": end,
                 "energy": mood,
+                "brightness": round(float(np.median(bright[a:b])), 4),
                 "rms_db": round(level, 1),
                 "bpm": pulse,
                 "attacks_per_second": round(float(attacks[a:b].mean()) / step, 1),
@@ -138,7 +141,7 @@ def tonality(pitches):
     best, root, mode = matches[0]
     if best < 0.58 or best - matches[1][0] < 0.06:
         return None
-    name = ["C", "D♭", "D", "E♭", "E", "F", "G♭", "G", "A♭", "A", "B♭", "B"][root]
+    name = NAMES[root]
     return {
         "root": root,
         "mode": mode,
@@ -158,7 +161,10 @@ def structure(chroma, step, profile, beats):
 
     def average(a, b):
         lo, hi = np.searchsorted(times, [a, b])
-        return colors[:, lo:hi].mean(axis=1) if hi > lo else np.zeros(12)
+        # Don't stretch a single pitched transient over a mostly silent interval.
+        if hi == lo or (hi - lo) * step < 0.55 * (min(b, end) - max(a, 0)):
+            return np.zeros(12)
+        return colors[:, lo:hi].mean(axis=1)
 
     end = profile["sections"][-1]["out"]
     windows = []
@@ -176,17 +182,23 @@ def structure(chroma, step, profile, beats):
         )
     # Look for sustained differences across a pulse, even without a level change.
     # A dip or section boundary gives independent support. Never assume a meter.
+    form = song_form(average, profile["sections"], beats)
+    divisions = [s["in"] for s in form[1:]]
     boundaries = [s["in"] for s in profile["sections"][1:]]
     dips = profile["valleys"]
     candidates = {}
     # Sample unmetered passages too, without presenting a false beat grid.
-    for t in sorted(set(beats + boundaries + dips + list(range(2, int(end))))):
+    for t in sorted(
+        set(beats + divisions + boundaries + dips + list(range(2, int(end))))
+    ):
         if t < 1.5 or t > end - 1.5:
             continue
         l, r = average(t - 2, t), average(t, t + 2)
         norm = np.linalg.norm(l) * np.linalg.norm(r)
         change = 1 - float(l @ r) / norm if norm else 0
         reasons = []
+        if t in divisions:
+            reasons.append("结构分界")
         if any(abs(v - t) <= 0.3 for v in boundaries):
             reasons.append("段落变化")
         if change >= 0.22:
@@ -207,6 +219,8 @@ def structure(chroma, step, profile, beats):
     return {
         "key": tonality(average(0, end)),
         "tonality": windows,
+        "form": form,
+        "chords": chords(average, end, beats),
         "phrases": [{"time": round(t, 4), "why": phrases[t]} for t in sorted(phrases)],
     }
 

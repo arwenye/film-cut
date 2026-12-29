@@ -35,27 +35,30 @@ for (const [label,url] of Object.entries(files)){
   nav.append(b);
   if(label==='当前') b.click();
 }
-points.forEach(({name,current,suggested,notes})=>{
+function jump(label,t,dest){
+  const b=document.createElement('button');
+  b.textContent=label+'　'+time(t)+(time(t)===time(dest)?'':' → '+time(dest));
+  b.onclick=()=>{
+    const proposal=nav.querySelector('[aria-pressed=true]').textContent==='建议';
+    player.currentTime=Math.max(0,(proposal?dest:t)-3);
+    player.play().catch(()=>{});
+  };
+  return b;
+}
+points.forEach(({name,current,suggested,notes,form=[]})=>{
   const row=document.createElement('section'),label=document.createElement('span');
   label.textContent=name;row.append(label);
   const labels=name==='换歌'?['接点']:['撤歌','对比原声'].includes(name)?['开始','结束']:['进入','退出'];
-  current.forEach((t,j)=>{
-    const b=document.createElement('button'), dest=suggested[j];
-    b.textContent=labels[j]+'　'+time(t)+(time(t)===time(dest)?'':' → '+time(dest));
-    b.onclick=()=>{
-      const proposal=nav.querySelector('[aria-pressed=true]').textContent==='建议';
-      player.currentTime=Math.max(0,(proposal?dest:t)-3);
-      player.play().catch(()=>{});
-    };
-    row.append(b);
-  });
+  current.forEach((t,j)=>row.append(jump(labels[j],t,suggested[j])));
   if(notes.length===1){
     const msg=document.createElement('p');msg.style.width='100%';msg.textContent=notes[0];row.append(msg);
   }else if(notes.length){
     const detail=document.createElement('details'),title=document.createElement('summary'),ul=document.createElement('ul');
-    title.textContent='看强弱变化和进出建议';
+    title.textContent='看段落、和弦与进出建议';
+    detail.append(title);
+    for(const [t,dest,part] of form) detail.append(jump(part,t,dest));
     for(const note of notes){const li=document.createElement('li');li.textContent=note;ul.append(li);}
-    detail.append(title,ul);row.append(detail);
+    detail.append(ul);row.append(detail);
   }
   document.querySelector('main').append(row);
 });

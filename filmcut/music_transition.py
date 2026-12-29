@@ -5,6 +5,8 @@ from math import ceil
 from statistics import median
 
 from .core import check, num
+from .music_harmony import harmony
+from .music_harmony import overlap as chord_overlap
 
 
 def conflicts(a, b, ranges):
@@ -68,6 +70,7 @@ def assess(a, b, left, right):
     ka, ta, la, ca = edge(a, left, False)
     kb, tb, lb, cb = edge(b, right, True)
     risk = False
+    detailed = "chords" in left or "chords" in right
     reasons = []
     if ka and kb:
 
@@ -86,7 +89,7 @@ def assess(a, b, left, right):
             else "关系大小调"
         )
         reasons.append(f"{ka['name']} → {kb['name']}（{relation}）")
-        if ca and cb:
+        if not detailed and ca and cb:
             # Check for clashing prominent neighbours at the join even in related keys.
             common = sum(x * y for x, y in zip(ca, cb))
             clash = sum(x * (cb[i - 1] + cb[(i + 1) % 12]) for i, x in enumerate(ca))
@@ -95,6 +98,13 @@ def assess(a, b, left, right):
                 reasons.append("交界处半音冲突风险")
     else:
         reasons.append("局部调性待核")
+    compatible = True
+    if detailed:
+        compatible, explanation = harmony(a, b, left, right)
+        risk |= compatible is False
+        reasons.append(explanation)
+    elif left and right:
+        reasons.append("旧分析仅比较调性和音高分布，重跑 beats 可查和弦")
     ratio = None
     if ta and tb:
         ratio = min((1, 0.5, 2), key=lambda r: abs(tb * r / ta - 1))
@@ -108,7 +118,13 @@ def assess(a, b, left, right):
     if la is not None and lb is not None and abs(la - lb) > 6:
         reasons.append(f"估计音量跳变 {lb - la:+.1f} dB，先复核增益")
         risk = True
-    status = "建议分开" if risk else "可试对拍" if ka and kb and ratio else "待试听"
+    status = (
+        "建议分开"
+        if risk
+        else "可试对拍"
+        if ka and kb and ratio and compatible
+        else "待试听"
+    )
     return status, ratio, f"{a['id']} → {b['id']} · {status} · " + " · ".join(reasons)
 
 
@@ -138,15 +154,28 @@ def align(a, b, left, right, ratio, duration, locked):
             if overlap + a.get("fade_in", 0) > a["dur"]:
                 continue
             choices.append((abs(shift), abs(overlap - 1.2), overlap, start, shift))
-    if not choices:
-        return None
-    _, _, overlap, v, shift = min(choices)
+    # Aligning a beat may expose DIFFERENT material before the chosen start.
+    # Check every candidate against the shifted clocks, not only the first pair.
+    detail = ""
+    for _, _, overlap, v, shift in sorted(choices):
+        if "chords" not in left and "chords" not in right:
+            break
+        ok, detail = chord_overlap(
+            left, right, a["in"] + a["dur"] - overlap, v, overlap
+        )
+        if ok:
+            break
+    else:
+        return None, detail
     a["fade_out"] = overlap
     b.update(
         at=round(end - overlap, 6), dur=round(b["dur"] + overlap, 6), fade_in=overlap
     )
     b["in"] = round(v, 6)
-    return f"从 {b['at']:.3f} 秒起对拍交叠 {overlap:g} 秒，第二段相对画面偏移 {shift:+.3f} 秒，复听重拍。"
+    return (
+        f"从 {b['at']:.3f} 秒起对拍交叠 {overlap:g} 秒，第二段相对画面偏移 {shift:+.3f} 秒，复听重拍。",
+        detail,
+    )
 
 
 def transition(
@@ -161,7 +190,9 @@ def transition(
         return note + "。歌声范围待核，不自动交叠或留空。"
     if status == "可试对拍":
         first, second = dict(a), dict(b)
-        match = align(first, second, left, right, ratio, duration, locked)
+        match, detail = align(first, second, left, right, ratio, duration, locked)
+        if not match and detail:
+            note += "。未采用交叠，" + detail
         if match:
             overlap = first["fade_out"]
             out = a["in"] + a["dur"]
@@ -177,7 +208,7 @@ def transition(
             ):
                 a.update(first)
                 b.update(second)
-                return note + "。" + match
+                return note + "。" + match + detail
     bed = next(
         (
             c
