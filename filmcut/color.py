@@ -12,7 +12,7 @@ from .trials import commit, context, set_layer
 
 
 def options(commands):
-    cmd = commands.add_parser("color", help="本地参考分析、机位匹配与风格试色")
+    cmd = commands.add_parser("color", help="分析参考、试色、检查跳色与交接 Resolve")
     modes = cmd.add_subparsers(dest="action", required=True)
     inspect = modes.add_parser("check", help="检查已调色的相邻镜头")
     inspect.add_argument("--cuts", nargs="+", type=int, help="只检查这些镜头之后的切点")
