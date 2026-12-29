@@ -52,6 +52,8 @@ def capture(p, tl, cfg, cues, cards, total, spec, stage):
             float(join["seconds"]),
             title,
         ]
+        if "still_frame" in shot:
+            image.append({k: v for k, v in shot["still_frame"].items() if k != "why"})
         # One whole source second may come from JSON (1) or a resolved sync point (1.0).
         sound_id, sound_in = joins.sound(shot)
         audio = [

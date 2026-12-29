@@ -1,6 +1,6 @@
 ---
 name: film-picture
-description: 设计镜头衔接与转场、多机位同步与选片、局部预览与精剪、查跳色、调色与 Resolve 交接、封面或动态包装。
+description: 设计接镜与转场、穿插照片或视频定格、多机位同步与选片、局部预览与精剪、查跳色、调色与 Resolve 交接、封面或动态包装。
 ---
 
 [对齐机位](../../../docs/sync-revision.md#让几个机位共用一条现场声) · [同步选片](../../../docs/sync-revision.md#同步选片) · [局部声画](../../../docs/transitions.md#完整声画预览)
@@ -9,4 +9,4 @@ description: 设计镜头衔接与转场、多机位同步与选片、局部预�
 
 [试色](../../../docs/color.md#codex-用的命令) · [检查跳色](../../../docs/color.md#检查镜头之间有没有突然变色) · [Resolve 调色](../../../docs/color.md#在-davinci-resolve-里继续调色)
 
-[封面](../../../docs/motion.md#试同一张图) · [动态包装](../../../docs/motion.md#试映采用与恢复)
+[照片与定格](../../../docs/director.md#让静帧接过画面) · [封面](../../../docs/motion.md#试同一张图) · [动态包装](../../../docs/motion.md#试映采用与恢复)

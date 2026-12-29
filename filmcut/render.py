@@ -14,6 +14,7 @@ from . import (
     music,
     music_ambience,
     revision,
+    still,
 )
 from .core import (
     STAGES,
@@ -41,7 +42,17 @@ from .music_scoring import bridge_gaps, score
 
 
 def picture_filters(
-    folder, shot, source, fps, width, height, framing, rec709=False, tr=None
+    folder,
+    shot,
+    source,
+    fps,
+    width,
+    height,
+    framing,
+    rec709=False,
+    tr=None,
+    *,
+    single=False,
 ):
     """Shared by short colour comparisons and every resolution of the approved film."""
     n = round(fps * shot["dur"])
@@ -53,7 +64,7 @@ def picture_filters(
         else f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:black"
     )
     scale = f"scale={width}:{height}:force_original_aspect_ratio={mode}:force_divisible_by=2"
-    vf = [f"fps={fps}"]
+    vf = [] if single else [f"fps={fps}"]
     eq = grading.equalizer(shot)
     native = source.get("transfer") in delivery.CURVES
     if native:
@@ -91,6 +102,8 @@ def picture_filters(
         )
     elif rec709:
         vf.append(delivery.REC709)
+    if single:
+        return vf
     fade = shot.get("fade_black", 0)
     if fade:
         vf.extend([f"fade=t=in:d={fade}", f"fade=t=out:st={n / fps - fade}:d={fade}"])
@@ -203,7 +216,7 @@ def segment(
         )
     check(
         int(stream.get("nb_frames", 0)) == n,
-        f"{dst.name} 实际帧数不足，请检查入出点或可变帧率",
+        f"{dst.name} 实际帧数不足或超出预期（{stream.get('nb_frames', 0)}/{n}），请检查入出点或可变帧率",
     )
 
 
@@ -622,7 +635,42 @@ def assemble(
                 )
             spans = list(motion.layers(cards, start, n))
 
-            def paint(inputs, graph, stream, spans=spans):
+            def filters(item, src, base=shot):
+                # Re-selecting a different frame of this take should keep its look.
+                if item["id"] == base["id"]:
+                    item = {
+                        **{
+                            k: base[k]
+                            for k in ("grade", "color", "framing")
+                            if k in base
+                        },
+                        **item,
+                    }
+                return picture_filters(
+                    folder,
+                    item,
+                    src,
+                    fps,
+                    w,
+                    h,
+                    cfg["framing"] if item["id"] == base["id"] else "pad",
+                    True,
+                    tr,
+                    single=True,
+                )
+
+            def paint(inputs, graph, stream, spans=spans, shot=shot, offset=start):
+                if "still_frame" in shot:
+                    stream = still.paint(
+                        inputs,
+                        graph,
+                        stream,
+                        shot["still_frame"],
+                        offset,
+                        fps,
+                        data,
+                        filters,
+                    )
                 return motion.overlay(inputs, graph, stream, spans, directory, fps, tr)
 
             segment(
@@ -639,7 +687,7 @@ def assemble(
                 tl["shots"][i - 1] if i else None,
                 tl["shots"][i + 1] if i + 1 < len(tl["shots"]) else None,
                 tr,
-                paint if spans else None,
+                paint if spans or "still_frame" in shot else None,
             )
             start += n
             listing.append(

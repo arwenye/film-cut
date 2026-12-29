@@ -48,6 +48,13 @@ let active=videos[1];
 if(data.full)$('#tip').textContent='完整声画 · 包含本段已有音轨、配乐、字幕与包装。按 1、2 切换，保留播放位置。';
 $('#title').textContent='接点 '+data.index+'　·　全片 '+data.time.toFixed(3)+' 秒';
 $('#left').textContent='镜头 '+data.index;$('#right').textContent='镜头 '+(data.index+1);$('#id').textContent=data.id;
+if(data.end!==undefined){
+ document.title='Film Cut · 静帧对照';$('h1 small').textContent='　静帧对照';
+ $('#title').textContent='第 '+data.index+' 镜　·　'+data.time.toFixed(3)+'–'+data.end.toFixed(3)+' 秒';
+ $('#left').textContent='原声继续';$('#right').textContent='留意回到运动时的动作';
+ $('.times small:nth-child(2)').textContent='白线为静帧开始';$('#again').textContent='重看这一段';
+ $('footer span').textContent='预览未改片。可以保留原版或按编号采纳。';
+}
 function sync(){
  if(!Number.isFinite(active.duration))return;
  seek.max=active.duration;seek.value=active.currentTime;

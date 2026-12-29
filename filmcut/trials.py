@@ -91,7 +91,7 @@ def commit(p, field, trial, stage, validate):
         return {"changed": 0}
     for number, choices in variants.items():
         set_layer(tl["shots"][int(number) - 1], field, choices[stage], validate)
-    if field in ("sync", "trim"):
+    if field in ("sync", "trim", "still_frame"):
         from .edit import plan
 
         plan(p, trial=deepcopy(tl))

@@ -18,6 +18,7 @@ from . import (
     multicam,
     music,
     resolve,
+    still,
     trials,
 )
 from .core import check, current, digest, ff, probe, read, stamp, state, write
@@ -242,43 +243,112 @@ class Tracks:
                     and stream["pix_fmt"].startswith("yuva"),
                     "透明包装帧数或 Alpha 通道异常",
                 )
-                ref = f"overlay{i}"
-                at, d = Fraction(c["start"], fps), Fraction(c["count"], fps)
-                asset = ET.SubElement(
-                    self.doc.resources,
-                    "asset",
-                    id=ref,
-                    name=name,
-                    hasVideo="1",
-                    start="0s",
-                    duration=f"{d}s",
-                    format=self.doc.seq.get("format"),
+                self.visual(
+                    target,
+                    name,
+                    f"overlay{i}",
+                    "motion",
+                    c["title"],
+                    c["start"],
+                    c["count"],
                 )
-                ET.SubElement(
-                    asset,
-                    "media-rep",
-                    kind="original-media",
-                    src=(target / name).resolve().as_uri(),
+
+    def visual(self, target, name, ref, role, title, start, count):
+        fps = self.doc.fps
+        at, d = Fraction(start, fps), Fraction(count, fps)
+        asset = ET.SubElement(
+            self.doc.resources,
+            "asset",
+            id=ref,
+            name=name,
+            hasVideo="1",
+            start="0s",
+            duration=f"{d}s",
+            format=self.doc.seq.get("format"),
+        )
+        ET.SubElement(
+            asset,
+            "media-rep",
+            kind="original-media",
+            src=(target / name).resolve().as_uri(),
+        )
+        lane = self.lane(role, at, d)
+        self.connect(
+            "asset-clip",
+            at,
+            d,
+            lane,
+            name=title,
+            ref=ref,
+            srcEnable="video",
+            start="0s",
+        )
+        self.report.setdefault("overlays" if role == "motion" else "stills", []).append(
+            {
+                "file": name,
+                "lane": lane,
+                "start": start,
+                "frames": count,
+            }
+        )
+
+    def stills(self, p, folder, target, tl, data, cfg):
+        """Make a removable, silent insert with the same framing and grade as review."""
+        from .render import assemble
+
+        fps = self.doc.fps
+        for i, shot in enumerate(tl["shots"], 1):
+            if "still_frame" not in shot:
+                continue
+            item = shot["still_frame"]
+            a, b = still.span(item, fps)
+            name = f"still-{i:03}.mov"
+            with TemporaryDirectory(dir=folder) as temp:
+                work = Path(temp)
+                origin = assemble(
+                    p,
+                    work,
+                    tl,
+                    data,
+                    cfg,
+                    [],
+                    self.report["frames"] / fps,
+                    self.report["width"],
+                    self.report["height"],
+                    True,
+                    True,
+                    None,
+                    (a, b),
                 )
-                lane = self.lane("motion", at, d)
-                self.connect(
-                    "asset-clip",
-                    at,
-                    d,
-                    lane,
-                    name=c["title"],
-                    ref=ref,
-                    srcEnable="video",
-                    start="0s",
+                ff(
+                    p,
+                    "-i",
+                    work / "picture.mov",
+                    "-an",
+                    "-vf",
+                    f"trim=start_frame={a - origin}:end_frame={b - origin},settb=1/{fps},setpts=N",
+                    "-r",
+                    fps,
+                    "-c:v",
+                    "prores_ks",
+                    "-profile:v",
+                    2,
+                    "-pix_fmt",
+                    "yuv422p10le",
+                    "-threads",
+                    2,
+                    folder / name,
                 )
-                self.report.setdefault("overlays", []).append(
-                    {
-                        "file": name,
-                        "lane": lane,
-                        "start": c["start"],
-                        "frames": c["count"],
-                    }
-                )
+            stream = probe(p, folder / name)["streams"][0]
+            check(
+                int(stream["nb_frames"]) == b - a
+                and Fraction(stream["avg_frame_rate"]) == fps
+                and abs(float(stream["duration"]) - (b - a) / fps) < 0.0001,
+                "静帧交接时长异常",
+            )
+            if "id" in item:
+                media.verify_source(item["id"], data[item["id"]])
+            self.visual(target, name, f"still{i}", "still", f"静帧 {i}", a, b - a)
 
     def cameras(self, p, shots, data, sync):
         # Only explicit sync relationships are evidence. A borrowed sound is not.
@@ -468,6 +538,10 @@ def guide(report):
         "按交接文件的层次列出，导入后的轨号和分组以 Resolve 为准。",
         *(f"- {lane} · {role}" for lane, role in report["lanes"].items()),
     ]
+    if report.get("stills"):
+        lines.append(
+            "still 轨单独交接无声静帧，已含构图和调色。停用可回看原镜，勿重复套 LUT。取帧时间或照片 ID 见 handoff.json 对应镜头的 source.still_frame。"
+        )
     if report.get("lut_files"):
         lines.extend(
             [
@@ -513,6 +587,7 @@ def deliver(p, uhd=False, sync=None):
         tracks = Tracks(doc, report)
         tracks.audio(tl, data, cues, protect)
         tracks.cameras(p, tl["shots"], data, sync)
+        tracks.stills(p, folder, target, tl, data, cfg)
         tracks.cards(p, folder, target, motion.active(p, fps, total), w, h)
         tracks.subtitles(p, folder, cfg, cues, total)
         tracks.transitions(tl["shots"])

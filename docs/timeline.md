@@ -26,6 +26,28 @@
 - [转场](transitions.md)由 transition apply 写在前镜的 transition 字段。to 记录后镜 ID 和源入点，recipe 固化画面、声音与各自时长。程序先处理各镜调色，再以原切点合成画面和主声，最后叠加其他音轨与字幕。重排镜头后需核对接点。
 - 有对白或叠加音轨时核对[声音与保护区](#声音与保护区)。执行 check 检查越界、时长、色彩等。edit/checks.md 是技术提醒。
 
+### 静帧
+
+分镜推荐里的 `still` 仅标记原片中相对安静的片段，保留原始运动。只有 `still_frame` 会改变画面。
+
+给一个实拍镜头加可选的 `still_frame`。例如镜头从成片第 10 秒开始，下面的写法在第 12 秒定住画面，12.8 秒回到此刻的实拍。底下的动作和主声一直走，片长、字幕、配乐和后续切点保持不变。包装和字幕仍在上层。
+
+```json
+{"id":"camA","in":5,"dur":4,"why":"把旧信递给父亲","still_frame":{"at":12,"dur":0.8,"why":"看清信封上的地址"}}
+```
+
+按[故事需要](director.md#让静帧接过画面)选择下面一种。命令前加 `python -m filmcut 工程目录`，示例 ID 换成本片真实 ID。
+
+```text
+still preview 12 12.8 --why "看清信封上的地址"
+still preview 12 12.8 --source 旧照片ID --saturation 0.92 --why "他说起开店那年"
+still preview 12 12.8 --source 视频ID --in 7.4 --framing crop --why "认出开头的椅子"
+```
+
+- 两个数字是成片起止秒，命令就近取整帧。手写 `at` 和 `dur` 也按成片秒，须落在整帧。每镜最多一处，不跨剪点、不覆盖画面转场和淡黑。移动剪点后再核对时机。
+- 不传素材即定住处理后的起始帧。传 `--source` 对应 `still_frame.id`，照片直接使用，视频另填 `--in` 对应 `still_frame.in` 原片秒。外来画面默认等比补边，同源另取帧沿用本镜调色和画幅。可指定 `--framing pad|crop`，用 `--brightness`、`--contrast`、`--saturation` 写入已有的 SDR `grade`。HDR 限制同原片。
+- 返回的页面按 1、2 对照。明确选定后运行 `still apply 预览编号`，撤销用 `still restore 同一编号`。改动从 edit 复核。旧预览过期时重新生成。新审片页在「对照创作意图 → 接镜与呼吸」按时间回看。
+
 ### 声音与保护区
 
 在 `edit/timeline.json` 的 `protect` 用成片秒标记需保留的同期声，例如 `[[3.4,6.7]]`。程序会自动保护 `vo`，现场对白需要人工标注。保留原话来源，重录或跨切口的对白要回听。

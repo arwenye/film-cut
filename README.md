@@ -42,6 +42,7 @@ python3.12 -m filmcut projects/demo scenes --limit 6
 |理故事|对照构想，告诉我哪些拍到了，哪些还没看完|[线索核对](docs/director.md#接上硬盘之后) · [镜头表](docs/timeline.md)|
 |切机位|用录音笔做主声，给我看开门时两台相机的画面|[同步选片](docs/sync-revision.md#同步选片)|
 |接镜和节奏|我想拍出他舍不得走。你来找切点，给我对比一处最影响情绪的接法|[怎么设计](docs/director.md#从选段到镜头表) · [按动机找接法](docs/transitions.md#按动机找接法) · [局部精剪](docs/transitions.md#把切点提前几帧)|
+|照片和定格|他说起老店时，可以穿插相册里的照片。什么时候出现、留多久你来定，保留他说话的声音|[怎么选时机](docs/director.md#让静帧接过画面) · [对照与撤回](docs/timeline.md#静帧)|
 |调色|按这张截图试色，先检查两个机位切换时脸色有没有跳变|[调色与连续性](docs/color.md)|
 |配乐与留白|等他说完再进音乐，换歌时试试同场的脚步声|[整片配乐](docs/music-captions.md#整片配乐与留白) · [换歌](docs/music-captions.md#让两首歌接得自然)|
 |字幕与包装|先给我两套字样。韩文和高棉文要清楚，译文试手写体|[先看字样](docs/music-captions.md#先看字幕字样) · [四轨字幕](docs/music-captions.md#四轨字幕的时间) · [封面和动态包装](docs/motion.md)|
