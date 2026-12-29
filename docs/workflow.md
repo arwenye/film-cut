@@ -63,7 +63,7 @@ py -3.12 -m filmcut $P status
 |renders/、history/|每次输出、历史审批和输入快照|
 |state.json、status.md|机器状态和运行 status 时生成的摘要|
 
-先填写 brief.md。每个 approve 都只在本人明确通过之后单独执行。下面是语法示例，切勿串成一键批准脚本。
+先填写 brief.md。思路还散时可以[先聊故事](director.md#先聊故事)，把想找的画面和声音留在同一份构想里。每个 approve 都只在本人明确通过之后单独执行。下面是语法示例，切勿串成一键批准脚本。
 
 ```powershell
 py -3.12 -m filmcut $P approve brief --note "认可试剪方向，保留现场声"
@@ -102,7 +102,7 @@ py -3.12 -m filmcut $P relink "E:\旅行" "F:\旅行"
 
 |看到的阶段|操作和停下来的位置|
 |---|---|
-|select|完成 selects.md，确认隐私、漏选和备用段落，再 approve select|
+|select|完成 selects.md。有故事线索时用 `check --story` 核对新发现、暂缺和待核内容。确认隐私、漏选和备用段落，再 approve select|
 |edit|完成 story.md 和 [timeline.json](timeline.md)，可按场景[统一机位和试色](color.md)、[试剪转场](transitions.md)，执行 check，审镜头表，再 approve edit|
 |rough|运行 render rough，先看无配乐、无字幕的低清版，满意再 approve rough|
 |screen|可选 transcribe，校对字幕和音乐，按需[试映包装](motion.md)，更新 mix.md，运行 render screen。需要提前看风险时才单独运行 check --mix。完整试听后 approve screen|

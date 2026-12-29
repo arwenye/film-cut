@@ -1,14 +1,82 @@
 import importlib.util
+import re
 import sys
 
 from . import captions, config, delivery, grading, joins, motion
 from .core import check, num, read, run, stamp, state, write
 from .library import include_tracks
-from .media import catalog
+from .media import catalog, verify_source
 from .music import music_notes
 
 # Retain the original public SRT reader for existing projects.
 subtitles = captions.subtitles
+
+
+def check_story(p):
+    """Check explicit links in the existing brief and selects, never infer a match."""
+    index = p / "edit/catalog.json"
+    check(index.is_file(), "请先 scan 盘点素材。未盘点的线索仍待核对")
+    data = read(index)
+    wanted = {}
+    for line in (p / "brief.md").read_text(encoding="utf-8-sig").splitlines():
+        if re.match(r"- \[[画声]\d", line.strip()):
+            m = re.fullmatch(r"- \[([画声][1-9]\d*)\]\s+\S.*", line.strip())
+            check(m, "brief.md 的线索请写成 - [画1] 关门 或 - [声1] 门响")
+            key = m[1]
+            check(key not in wanted, f"brief.md 重复线索 {key}")
+            wanted[key] = None
+    check(wanted, "brief.md 没有待找线索，写法见 docs/director.md")
+
+    discoveries = 0
+    notes = (p / "edit/selects.md").read_text(encoding="utf-8-sig")
+    for n, line in enumerate(notes.splitlines(), 1):
+        where = f"selects.md 第 {n} 行"
+        line = line.strip()
+        if re.match(r"- \[[画声]\d", line):
+            m = re.fullmatch(r"- \[([画声]\d+)\]\s+(暂缺|待核)\s+\S.*", line)
+            check(m and m[1] in wanted, f"{where} 请核对编号并注明暂缺或待核及范围")
+            key = m[1]
+            check(wanted[key] is None, f"{where} 请核对 {key} 的重复或冲突记录")
+            wanted[key] = m[2]
+            continue
+        cells = [v.strip() for v in line.lstrip("|").split("|", 3)]
+        if len(cells) < 3 or not re.match(r"\[([画声]\d|新[画声])", cells[2]):
+            continue
+        source, span, action = cells[:3]
+        tag = re.fullmatch(r"\[([画声]\d+|新画|新声)\]\s+\S.*", action)
+        check(tag, f"{where} 需要线索编号或新画、新声标记及具体内容")
+        key = tag[1]
+        if key.startswith("新"):
+            discoveries += 1
+        else:
+            check(key in wanted, f"{where} 的 {key} 不在 brief.md")
+            check(wanted[key] in (None, "找到"), f"{where} 的 {key} 状态冲突")
+            wanted[key] = "找到"
+        check(source in data, f"{where} 素材 ID 不在盘点范围内")
+        src = data[source]
+        try:
+            verify_source(source, src)
+        except OSError as exc:
+            raise ValueError(
+                f"{where} 素材 {source} 无法读取，请先重连，按待核处理"
+            ) from exc
+        visual = "画" in key
+        check(
+            src["kind"] == "video" if visual else src["audio"],
+            f"{where} 缺少对应画面或音轨",
+        )
+        t = re.fullmatch(r"(\d+(?:\.\d+)?)\s*[-–—]\s*(\d+(?:\.\d+)?)", span)
+        check(
+            t and float(t[1]) < float(t[2]) <= src["duration"] + 0.001,
+            f"{where} 需要有效的源入出秒，如 2.5–5",
+        )
+    return {
+        "matched": list(wanted.values()).count("找到"),
+        "missing": [k for k, v in wanted.items() if v == "暂缺"],
+        "pending": [k for k, v in wanted.items() if v in (None, "待核")],
+        "discoveries": discoveries,
+        "review": "edit/selects.md",
+    }
 
 
 def region(data, item, kind):

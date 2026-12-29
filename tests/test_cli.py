@@ -71,6 +71,78 @@ class Cli(unittest.TestCase):
         self.cli("config", "--duration", "bad", fail=True)
         self.cli("render", "rough", fail=True)
 
+    def test_story_before_timeline(self):
+        p = self.p
+        brief, selects = p / "brief.md", p / "edit/selects.md"
+        self.assertIn("scan", self.cli("check", "--story", fail=True))
+        ff(p, "-f", "lavfi", "-i", "color=blue:s=160x90:d=2", p / "raw/a.mp4")
+        ff(p, "-f", "lavfi", "-i", "anullsrc=d=3", p / "raw/b.wav")
+        self.cli("scan", "--fast")
+        data = read(p / "edit/catalog.json")
+        sound, video = sorted(data, key=lambda k: data[k]["kind"])
+        self.assertIn("brief.md", self.cli("check", "--story", fail=True))
+        idea = "- [画1] 蓝色\n- [声1] 脚步\n- [画2] 背影\n- [声2] 雨声\n"
+        write(brief, idea + "- [画1] 重复编号\n")
+        self.assertIn("重复", self.cli("check", "--story", fail=True))
+        write(brief, idea)
+        self.cli("approve", "brief", "--note", "合成练习")
+        self.assertEqual(
+            self.cli("check", "--story")["pending"], ["画1", "声1", "画2", "声2"]
+        )
+        original = selects.read_text(encoding="utf8")
+        notes = original + (
+            f"|{video}|0–1|[画1] 蓝色开头|远景||||\n"
+            f"|{video}|1-2|[画1] 蓝色结尾|远景||||\n"
+            f"|{sound}|0.5–2|[新声] 安静的间隙|||||\n\n"
+            "- [声1] 暂缺 已听完录音，没听到脚步，考虑留白\n"
+            "- [画2] 待核 另一台相机还未接入\n"
+        )
+        write(selects, notes)
+        files = [brief, selects, p / "state.json", p / "edit/timeline.json"]
+        before = [path.read_bytes() for path in files]
+        self.assertEqual(
+            self.cli("check", "--story"),
+            {
+                "matched": 1,
+                "missing": ["声1"],
+                "pending": ["画2", "声2"],
+                "discoveries": 1,
+                "review": "edit/selects.md",
+            },
+        )
+        self.assertEqual([path.read_bytes() for path in files], before)
+        self.assertEqual(self.cli("status")["stage"], "select")
+        for bad in (
+            f"|{video}|0–2|[声2] 无音轨|",
+            f"|{sound}|0–2|[新画] 只有声音|",
+            f"|{video}|0–3|[新画] 越界|",
+            f"|{video}|1–1|[新画] 空区间|",
+            f"|{video}|0–2|[画3] 编号错误|",
+            f"|{sound}|0–2|[声1] 与暂缺冲突|",
+            "|未知|0–1|[新声] 错误来源|",
+            "- [画1] 待核 与选片冲突",
+        ):
+            with self.subTest(row=bad):
+                write(selects, notes + bad)
+                self.assertIn("selects.md", self.cli("check", "--story", fail=True))
+        write(selects, notes)
+        self.cli("check", "--story", "--mix", fail=True)
+        self.cli("check", "--story", "--hdr", fail=True)
+        self.cli("approve", "select", "--note", "先按已有素材继续")
+        extra = self.root / "补录"
+        extra.mkdir()
+        ff(p, "-f", "lavfi", "-i", "anoisesrc=d=1", extra / "c.wav")
+        self.cli("scan", extra, "--fast")
+        (added,) = read(p / "edit/catalog.json").keys() - data.keys()
+        write(selects, notes.split("\n\n- ")[0] + f"\n|{added}|0–1|[声1] 补录测试|\n")
+        self.assertEqual(self.cli("check", "--story")["missing"], [])
+        self.assertEqual(self.cli("status")["stage"], "select")
+        extra.rename(self.root / "已拔盘")
+        self.assertIn("待核", self.cli("check", "--story", fail=True))
+        (self.root / "已拔盘").rename(extra)
+        (p / "raw/a.mp4").write_bytes(b"changed")
+        self.assertIn("scan", self.cli("check", "--story", fail=True))
+
     def test_scenes(self):
         p = self.p
         self.assertIn("scan", self.cli("scenes", fail=True))

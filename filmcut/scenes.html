@@ -18,8 +18,11 @@ button:hover:enabled,button:focus-visible{border-color:#f0c283}button:disabled{o
 button[aria-pressed=true]{color:#ffdaa5;background:#312b22;border-color:#997e5e}
 #keep{min-width:120px}#save{background:#efd0a2;color:#241c10}#save:disabled{background:transparent;color:inherit}
 .tabs{display:flex;gap:8px}.tabs button{flex:1;padding:9px 4px}input{margin:12px 0;width:100%;cursor:text}
+textarea{display:block;margin-top:6px;padding:10px 12px;width:100%;resize:vertical;font:inherit;color:inherit;border:1px solid #41514a;border-radius:5px;background:#171e1b}
+textarea:focus{outline:1px solid #f0c283}textarea::placeholder,input::placeholder{color:#9eaea7}
 nav{max-height:61vh;overflow:auto}nav button{display:grid;grid-template-columns:32px minmax(0,1fr);text-align:left;gap:5px;width:100%;padding:14px 10px;border-color:transparent;border-bottom-color:#303735}
 nav b{font:14px/1.8 monospace;color:#b8cbc2;grid-row:span 2}nav span{overflow-wrap:anywhere}
+nav button.noted span::after{content:' · 有说明';font-size:13px;color:#efc58d}
 nav small{display:block;font-size:13px}nav time{font-size:13px}p{margin:10px 0}#message,#warnings{color:#f1b59d}
 footer{margin-top:18px;border-top:1px solid #36413d;padding-top:16px;justify-content:space-between}
 @media(max-width:790px){main{margin:2vh auto}.layout{grid-template-columns:100%;gap:10px}header{margin-bottom:12px}h1{font-size:22px}h2{font-size:18px}button{padding:7px 10px}.bar{margin:10px 0}nav{max-height:46vh}}
@@ -34,10 +37,12 @@ footer{margin-top:18px;border-top:1px solid #36413d;padding-top:16px;justify-con
 <div class="bar"><time id="range"></time><button id="keep" aria-pressed="false">＋ 标记保留</button></div>
 <h2 id="name"></h2>
 <p id="reason"></p><p id="message" role="status"></p>
+<label for="note">镜头说明 <small>选填，可只写说明，稍后再决定是否保留</small></label>
+<textarea id="note" rows="2" maxlength="500" placeholder="比如，这把空椅子是外婆每天坐的地方。"></textarea>
 </section>
 <aside>
 <div class="tabs"><button id="best"></button><button id="all"></button></div>
-<input id="filter" type="search" placeholder="搜索文件、素材 ID 或推荐理由" aria-label="筛选镜头">
+<input id="filter" type="search" placeholder="搜索文件、素材 ID、理由或说明" aria-label="筛选镜头">
 <nav id="list" aria-label="镜头列表"></nav>
 </aside>
 </div>
@@ -47,16 +52,24 @@ footer{margin-top:18px;border-top:1px solid #36413d;padding-top:16px;justify-con
 <script>
 const $ = id => document.getElementById(id);
 const {sources, scenes, highlights, warnings, version} = JSON.parse($('data').textContent);
-const player = $('player'), kept = new Set();
+const player = $('player'), kept = new Set(), notes = new Map();
 let items = highlights.length ? highlights : scenes, current = items[0], context = null;
 const storageKey = 'filmcut.scenes.' + version;
 const markKey = r => [r.id,r.scene,r.in,r.dur ?? 'full'].join('/');
 let unsaved = false;
+function updateExport() {
+  $('save').textContent = notes.size && !kept.size ? '导出说明 · ' + notes.size :
+    '导出标记 · ' + kept.size + (notes.size ? '　说明 · ' + notes.size : '');
+  $('save').disabled = !kept.size && !notes.size;
+}
 function saveDraft() {
+  updateExport();
   try {
-    if (kept.size) localStorage.setItem(storageKey, JSON.stringify([...kept].map(markKey)));
+    if (kept.size || notes.size) localStorage.setItem(storageKey, JSON.stringify({
+      kept:[...kept].map(markKey), notes:[...notes].map(([r,text]) => [markKey(r),text])
+    }));
     else localStorage.removeItem(storageKey);
-    $('draft').textContent = kept.size ? '已在此浏览器暂存 ' + kept.size + ' 条标记，重新打开本页可恢复。' : '';
+    $('draft').textContent = kept.size || notes.size ? '已在此浏览器暂存，重新打开本页可恢复。请导出后交给 Codex。' : '';
     unsaved = false;
   } catch {
     $('draft').textContent = '浏览器无法暂存。请在关闭前导出标记。';
@@ -64,11 +77,14 @@ function saveDraft() {
   }
 }
 try {
-  const saved = JSON.parse(localStorage.getItem(storageKey) || '[]');
-  if (saved.length) {
+  const saved = JSON.parse(localStorage.getItem(storageKey) || 'null');
+  if (saved) {
     const rows = new Map([...highlights,...scenes].map(r => [markKey(r), r]));
-    for (const key of saved) if (rows.has(key)) kept.add(rows.get(key));
-    if (kept.size) $('draft').textContent = '已恢复本页的 ' + kept.size + ' 条标记。';
+    for (const key of Array.isArray(saved) ? saved : saved.kept) if (rows.has(key)) kept.add(rows.get(key));
+    for (const [key,text] of saved.notes || []) {
+      if (rows.has(key) && typeof text === 'string' && text.trim() && text.length <= 500) notes.set(rows.get(key), text);
+    }
+    if (kept.size || notes.size) $('draft').textContent = '已恢复本页的 ' + kept.size + ' 条标记、' + notes.size + ' 条说明。';
   }
 } catch {
   $('draft').textContent = '未能读取浏览器暂存。请在关闭前导出标记。';
@@ -86,18 +102,18 @@ function redraw() {
   $('all').setAttribute('aria-pressed', items === scenes);
   $('keep').setAttribute('aria-pressed', kept.has(current));
   $('keep').textContent = kept.has(current) ? '✓ 已标记' : (current.dur ? '＋ 标记保留' : '＋ 保留整镜');
-  $('save').textContent = '导出标记 · ' + kept.size;
-  $('save').disabled = !kept.size;
+  updateExport();
   const filter = $('filter').value.trim().toLowerCase(), list = $('list');
   list.replaceChildren();
   items.forEach((r, i) => {
     const label = sources[r.id].name + ' · 第 ' + r.scene + ' 镜';
-    if (![label, r.id, r.why ?? ''].join(' ').toLowerCase().includes(filter)) return;
+    if (![label, r.id, r.why ?? '', notes.get(r)].join(' ').toLowerCase().includes(filter)) return;
     const button = document.createElement('button');
     button.setAttribute('aria-pressed', current === r);
     button.innerHTML = '<b></b><span></span><div><time></time><small></small></div>';
     button.querySelector('b').textContent = kept.has(r) ? '✓' : String(i+1).padStart(2,'0');
     button.querySelector('span').textContent = label;
+    button.classList.toggle('noted', notes.has(r));
     button.querySelector('time').textContent = span(r);
     button.querySelector('small').textContent = r.why ?? (r.id + (sources[r.id].duplicate_of ? ' · 相同副本' : ''));
     button.onclick = () => show(r);
@@ -112,6 +128,7 @@ function show(r, from = null) {
   player.pause();
   $('message').textContent = '';
   $('name').textContent = src.name + ' · 第 ' + r.scene + ' 镜';
+  $('note').value = notes.get(r) || '';
   $('range').textContent = span(r);
   $('reason').textContent = r.id + '　' + (src.audio ? '' : '无音轨　') +
     (r.why ? r.why + ' · 参考位置 ' + r.at.toFixed(3) + ' s' : '完整镜头，留意动作前后的停顿');
@@ -124,6 +141,12 @@ function show(r, from = null) {
 }
 player.onerror = () => $('message').textContent = '浏览器无法播放。请用本机播放器按素材 ID 和源秒核对，或让 Codex 局部抽帧。';
 $('filter').oninput = redraw;
+$('note').oninput = e => {
+  const text = e.target.value.trim();
+  if (text) notes.set(current, text); else notes.delete(current);
+  $('list').querySelector('[aria-pressed=true]')?.classList.toggle('noted', !!text);
+  saveDraft();
+};
 for (const [id, rows] of [['best',highlights], ['all', scenes]]) {
   $(id).onclick = () => {
     if (items === rows) return;
@@ -141,17 +164,20 @@ $('keep').onclick = () => {
   redraw();
 };
 $('save').onclick = () => {
-  const selections = [...kept].map(({id,scene,in:start,out,dur,why}) => ({
-    id, sample:sources[id].sample, scene, in:start, out:out ?? +(start+dur).toFixed(9), why
-  }));
+  const ref = ({id,scene,in:start,out,dur}) => ({
+    id, sample:sources[id].sample, scene, in:start, out:out ?? +(start+dur).toFixed(9)
+  });
+  const selections = [...kept].map(r => ({...ref(r),why:r.why}));
+  const payload = {version,selections};
+  if (notes.size) payload.notes = [...notes].map(([r,text]) => ({...ref(r),text}));
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify({version,selections},null,2)], {type:'application/json'}));
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)], {type:'application/json'}));
   a.download = version + '-selects.json';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   unsaved = false;
 };
-window.onbeforeunload = e => { if (unsaved && kept.size) { e.preventDefault(); e.returnValue = ''; } };
+window.onbeforeunload = e => { if (unsaved && (kept.size || notes.size)) { e.preventDefault(); e.returnValue = ''; } };
 show(current);
 </script>
 </html>

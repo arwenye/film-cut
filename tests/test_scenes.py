@@ -293,6 +293,42 @@ class Scenes(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "版本"):
             scenes.check_marks(p, path, data)
 
+    def test_context_is_independent_of_selection(self):
+        p = self.p
+        src = self.video("停顿.mp4", "smptebars=s=160x90:d=8")
+        scan(p, [], False)
+        _, report = self.run_scenes()
+        data = read(p / "edit/catalog.json")
+        key = next(iter(data))
+        mark = {**report["scenes"][0], "sample": data[key]["sample"]}
+        note = {**mark, "text": "这把椅子是外婆常坐的。"}
+        marks = {"version": report["version"], "selections": [], "notes": [note]}
+        path = p / "说明.json"
+        write(path, marks)
+        original = digest(p / "edit/selects.md")
+        result = scenes.check_marks(p, path, data)
+        self.assertEqual((result["matched"], result["notes"]), (0, 1))
+        self.assertEqual(original, digest(p / "edit/selects.md"))
+        for bad in (
+            None,
+            [],
+            [False],
+            [{"text": "  "}],
+            [{**note, "text": "长" * 501}],
+            [{**note, "out": 13}],
+            [{**note, "sample": "wrong"}],
+        ):
+            write(path, {**marks, "notes": bad})
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                scenes.check_marks(p, path, data)
+        for notes in ([], [note]):
+            write(path, {**marks, "selections": [mark], "notes": notes})
+            self.assertEqual(scenes.check_marks(p, path, data)["matched"], 1)
+        write(path, marks)
+        src.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "scan"):
+            scenes.check_marks(p, path, data)
+
     def test_short_shots_and_safe_page(self):
         name = "短镜头.mp4"
         self.video(name, "color=black:s=160x90:d=0.6")
