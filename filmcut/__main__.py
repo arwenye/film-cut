@@ -19,7 +19,7 @@ from .core import STAGES, configure, decision, init, state, status
 from .edit import plan, transcribe
 from .library import shortlist
 from .media import inspect_range, relink, scan
-from .music import analyze
+from .music import compare
 from .render import music_preview, render
 
 
@@ -57,14 +57,27 @@ def main():
     for field in ("start", "end", "step"):
         cmd.add_argument(field, type=float)
     commands.add_parser("music-list", help="整理配置中的本地候选音乐和未匹配歌名")
-    commands.add_parser("music-preview", help="用已审原声粗剪对比当前音乐和建议进出点")
+    preview = commands.add_parser("music-preview", help="在已审原声粗剪上试听配乐")
+    preview.add_argument(
+        "--order", type=int, nargs="+", help="按配乐表段号试排，从 1 开始"
+    )
+    preview.add_argument(
+        "--rest",
+        type=float,
+        nargs=2,
+        action="append",
+        metavar=("START", "END"),
+        help="按成片秒试听撤歌，可重复",
+    )
     cmd = commands.add_parser(
         "import-lyrics", help="导入本地逐行 LRC 或 SRT，按歌曲时间保存"
     )
     cmd.add_argument("id")
     cmd.add_argument("file", type=Path)
     cmd.add_argument("--translation", action="store_true")
-    commands.add_parser("beats", help="可选 librosa 测拍").add_argument("id")
+    commands.add_parser("beats", help="分析曲目，按输入顺序比较相邻两首").add_argument(
+        "id", nargs="+"
+    )
     cmd = commands.add_parser("check", help="检查镜头表，加 --mix 后也检查配乐字幕")
     cmd.add_argument("--mix", action="store_true")
     cmd.add_argument("--hdr", action="store_true", help="先检查 HDR 来源、曲线和编码器")
@@ -126,11 +139,11 @@ def main():
     if a.command == "music-list":
         return shortlist(p)
     if a.command == "music-preview":
-        return music_preview(p)
+        return music_preview(p, a.order, a.rest)
     if a.command == "import-lyrics":
         return captions.import_lyrics(p, a.id, a.file, a.translation)
     if a.command == "beats":
-        return analyze(p, a.id)
+        return compare(p, a.id)
     if a.command == "check":
         tl, data, duration, cues, _ = plan(p, a.mix)
         result = {"seconds": duration, "report": "edit/checks.md"}

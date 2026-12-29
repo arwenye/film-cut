@@ -16,14 +16,14 @@ details{width:100%;color:#bccdc6;font-size:14px;margin:8px 0}summary{cursor:poin
 <h1><small>FILM CUT　/　</small>配乐试听</h1>
 <video id="film" playsinline controls></video>
 <nav aria-label="同一位置切换版本"></nav>
-<p id="help">点下方时间，从进歌或退歌前 3 秒听起。切换版本会停留在同一位置。试听不改变已剪版本。</p>
+<p id="help">点下方时间，从接点前 3 秒听起。切换版本会停留在同一位置。试听不改变已剪版本。</p>
 <main></main>
 <script id="data" type="application/json">__MUSIC__</script>
 <script>
 const [files,points]=JSON.parse(document.querySelector('#data').textContent);
 const player=document.querySelector('video'),nav=document.querySelector('nav');
 const time=t=>{const n=Math.round(t*100);return Math.floor(n/6000)+':'+(n%6000/100).toFixed(2).padStart(5,'0')};
-if (!files['建议']) document.querySelector('#help').textContent+=' 已指定渐变或余量不足，本次保留原方案。';
+if (!files['建议']) document.querySelector('#help').textContent+=' 本次没有改动，保留原方案。';
 for (const [label,url] of Object.entries(files)){
   const b=document.createElement('button');b.textContent=label;
   b.onclick=()=>{
@@ -35,19 +35,28 @@ for (const [label,url] of Object.entries(files)){
   nav.append(b);
   if(label==='当前') b.click();
 }
-points.forEach(({current,suggested,notes},i)=>{
+points.forEach(({name,current,suggested,notes})=>{
   const row=document.createElement('section'),label=document.createElement('span');
-  label.textContent='第 '+(i+1)+' 段';row.append(label);
+  label.textContent=name;row.append(label);
+  const labels=name==='换歌'?['接点']:['撤歌','对比原声'].includes(name)?['开始','结束']:['进入','退出'];
   current.forEach((t,j)=>{
     const b=document.createElement('button'), dest=suggested[j];
-    b.textContent=(j?'退出　':'进入　')+time(t)+(time(t)===time(dest)?'':' → '+time(dest));
-    b.onclick=()=>{player.currentTime=Math.max(0,Math.min(t,dest)-3);player.play().catch(()=>{});};
+    b.textContent=labels[j]+'　'+time(t)+(time(t)===time(dest)?'':' → '+time(dest));
+    b.onclick=()=>{
+      const proposal=nav.querySelector('[aria-pressed=true]').textContent==='建议';
+      player.currentTime=Math.max(0,(proposal?dest:t)-3);
+      player.play().catch(()=>{});
+    };
     row.append(b);
   });
-  const detail=document.createElement('details'),title=document.createElement('summary'),ul=document.createElement('ul');
-  title.textContent='看强弱变化和进出建议';
-  for(const note of notes){const li=document.createElement('li');li.textContent=note;ul.append(li);}
-  detail.append(title,ul);row.append(detail);
+  if(notes.length===1){
+    const msg=document.createElement('p');msg.style.width='100%';msg.textContent=notes[0];row.append(msg);
+  }else if(notes.length){
+    const detail=document.createElement('details'),title=document.createElement('summary'),ul=document.createElement('ul');
+    title.textContent='看强弱变化和进出建议';
+    for(const note of notes){const li=document.createElement('li');li.textContent=note;ul.append(li);}
+    detail.append(title,ul);row.append(detail);
+  }
   document.querySelector('main').append(row);
 });
 </script>

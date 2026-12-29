@@ -1,147 +1,48 @@
-"""Local audio analysis and reversible suggestions on the original film clock."""
+"""Score an existing edit. All changes remain audition candidates."""
 
 from itertools import pairwise
-from statistics import median
 
 from . import captions
-from .core import check, num, read, write
-from .library import include_tracks
-from .media import verify_source
+from .core import check, read, write
+from .music_analysis import analyze, dynamics
+from .music_scoring import arrange, breaks, withdraw
+from .music_transition import assess, conflicts, grid, transition
+
+__all__ = [
+    "analyze",
+    "audition",
+    "compare",
+    "dynamics",
+    "music_notes",
+    "profile_for",
+    "suggest",
+]
 
 
-def dynamics(y, sr, beats):
-    """Compare the two sides of a boundary. Energy is not emotional valence."""
-    import numpy as np
-
-    # Quarter-second windows. Compare loudness, brightness and transient density.
-    hop = sr // 4
-    count = len(y) // hop
-    check(count >= 1, "曲目不足四分之一秒，请直接试听")
-    frames = y[: count * hop].reshape(count, hop)
-    step = hop / sr
-    rms = np.sqrt(np.mean(frames**2, axis=1))
-    db = 20 * np.log10(np.maximum(rms, 1e-6))
-    check(float(db.max()) > -90, "音频接近静音，请核对曲目")
-    high = np.sqrt(np.mean(np.diff(frames, axis=1) ** 2, axis=1))
-    bright = high / np.maximum(rms, 1e-4)
-    short = frames[:, : hop // 10 * 10].reshape(count, 10, -1)
-    env = np.sqrt(np.mean(short**2, axis=2))
-    rise = np.diff(env.ravel(), prepend=env[0, 0]).reshape(env.shape)
-    hits = rise > np.maximum(0.0005, rms[:, None] * 0.35)
-    attacks = hits.sum(axis=1)
-    onsets = hits.ravel()
-    features = np.stack([np.maximum(db, -70) / 6, bright / 0.25, attacks], axis=1)
-    # Sustained changes outrank a single loud hit. Keep sections at least 4s apart.
-    jumps = {}
-    for i in range(16, count - 15):
-        left = features[i - 12 : i].mean(axis=0)
-        right = features[i : i + 12].mean(axis=0)
-        jumps[i] = float(np.linalg.norm(right - left))
-    borders = [0, count]
-    for i in sorted(jumps, key=jumps.get, reverse=True):
-        if jumps[i] < 1:
-            break
-        if all(abs(i - b) >= 16 for b in borders):
-            borders.append(i)
-    borders.sort()
-    sections = []
-    top = float(np.percentile(db, 90))
-    previous = None
-    for a, b in pairwise(borders):
-        level = float(np.median(db[a:b]))
-        start = round(a * step, 3)
-        end = round(b * step if b < count else len(y) / sr, 3)
-        times = [t for t in beats if start <= t < end]
-        intervals = [v - u for u, v in pairwise(times) if v > u]
-        pulse = None
-        if len(intervals) >= 4:
-            gap = median(intervals)
-
-            # A tracker may impose a regular grid even on noise. Check the
-            # proposed beats against independent local attacks and offbeats.
-            def support(offset, times=times):
-                ticks = [round((t + offset) * 10 / step) for t in times]
-                return sum(onsets[max(0, i - 3) : i + 4].any() for i in ticks) / len(
-                    ticks
-                )
-
-            hits_on_beat = support(0)
-            if (
-                hits_on_beat >= 0.45
-                and hits_on_beat >= support(gap / 2) + 0.1
-                and sum(abs(x - gap) < gap * 0.15 for x in intervals)
-                >= len(intervals) * 0.75
-            ):
-                pulse = round(60 / gap, 1)
-        change = level - previous if previous is not None else 0
-        mood = (
-            "留白"
-            if level < -60
-            else "抬升"
-            if change >= 4
-            else "回落"
-            if change <= -4
-            else "较强"
-            if level >= top - 3
-            else "平稳"
+def compare(p, ids):
+    results = [analyze(p, key) for key in ids]
+    if len(ids) == 1:
+        return results[0]
+    edges = []
+    lines = ["# 曲尾接曲头 · 选定片段后按实际位置复核歌声、调性和节拍", ""]
+    for key, result in zip(ids, results):
+        info = read(p / result["beats"])
+        if not info.get("sections"):
+            lines.append(f"- {key} 无有效分段，待试听")
+            edges.append(None)
+            continue
+        c = {"id": key, "in": 0, "dur": info["sections"][-1]["out"]}
+        edges.append((c, info))
+        name = (info.get("key") or {}).get("name", "待核")
+        lines.append(
+            f"- {key} · 全曲估计 {name} · 源秒乐句候选 "
+            + ("、".join(f"{v['time']:g}" for v in info["phrases"]) or "待核")
         )
-        sections.append(
-            {
-                "in": start,
-                "out": end,
-                "energy": mood,
-                "rms_db": round(level, 1),
-                "bpm": pulse,
-                "attacks_per_second": round(float(attacks[a:b].mean()) / step, 1),
-            }
-        )
-        previous = level
-    # Require a local dip as well as a relative drop. Keep only useful candidates.
-    valleys = []
-    for i in range(1, count - 1):
-        if (
-            db[i - 1] > db[i] <= db[i + 1]
-            and db[i] < np.median(db[max(0, i - 8) : i + 9]) - 6
-        ):
-            valleys.append(round((i + 0.5) * step, 3))
-    return {"sections": sections, "valleys": valleys}
-
-
-def analyze(p, key):
-    index = p / "edit/catalog.json"
-    r = include_tracks(p, read(index) if index.exists() else {}, [key])[key]
-    check(r["kind"] == "audio", "请选择曲库音频 ID")
-    verify_source(key, r)
-    try:
-        import librosa
-    except ImportError:
-        raise ValueError("自动测拍可选安装 librosa，或在 music.json 手填 beats / bpm")
-    samples, sr = librosa.load(r["path"], sr=22050, mono=True)
-    tempo, frames = librosa.beat.beat_track(y=samples, sr=sr)
-    beats = librosa.frames_to_time(frames, sr=sr).tolist()
-    check(len(samples) or beats, "音频解码为空")
-    profile = dynamics(samples, sr, beats) if len(samples) else {}
-    if profile:
-        spans = [(s["in"], s["out"]) for s in profile["sections"] if s["bpm"]]
-        beats = [t for t in beats if any(a <= t < b for a, b in spans)]
-    value = float(tempo.item() if hasattr(tempo, "item") else tempo)
-    bpm = round(value, 1) if len(beats) > 1 and 20 <= value <= 400 else None
-    verify_source(key, r)
-    out = p / "edit" / f"{key}.beats.json"
-    write(
-        out,
-        {
-            "signature": r["signature"],
-            "bpm": bpm,
-            "beats": beats if bpm else [],
-            **profile,
-        },
-    )
-    return {"beats": out.relative_to(p).as_posix()}
-
-
-def conflicts(a, b, ranges):
-    return any(a < y and b > x for x, y in ranges)
+    for a, b in pairwise(edges):
+        if a and b:
+            lines.append("- " + assess(a[0], b[0], a[1], b[1])[2])
+    write(p / "edit/music-match.md", "\n".join(lines) + "\n")
+    return {"match": "edit/music-match.md"}
 
 
 def profile_for(p, c, source):
@@ -150,11 +51,7 @@ def profile_for(p, c, source):
     return info if info.get("signature") == source["signature"] else {}
 
 
-def suggest(p, c, cues, source, protect, info):
-    """Trim inwards only, preserving the original song-to-film offset."""
-    start, length, at = c["in"], c["dur"], c["at"]
-    end = start + length
-    candidate, notes = dict(c), []
+def voices(p, c, source):
     vocals = list(c.get("vocals", []))
     for translated in (False, True):
         lyrics = captions.song_path(p, c["id"], translated)
@@ -164,7 +61,18 @@ def suggest(p, c, cues, source, protect, info):
                     (a, b) for a, b, _ in captions.subtitles(lyrics, source["duration"])
                 )
             except (ValueError, KeyError, OSError):
-                return candidate, ["歌词时间待核，保留原选段。"]
+                return None
+    return vocals
+
+
+def suggest(p, c, cues, source, protect, info):
+    """Trim inwards only, preserving the original song-to-film offset."""
+    start, length, at = c["in"], c["dur"], c["at"]
+    end = start + length
+    candidate, notes = dict(c), []
+    vocals = voices(p, c, source)
+    if vocals is None:
+        return candidate, ["歌词时间待核，保留原选段。"]
     sections = info.get("sections", [])
     if not sections:
         notes.append("无有效分段分析，可先运行 beats。仅按选段、对白和已知拍点检查。")
@@ -177,6 +85,13 @@ def suggest(p, c, cues, source, protect, info):
             f"成片 {at + lo - start:.2f}–{at + hi - start:.2f} 秒 · {section['energy']} · "
             f"{section['rms_db']} dBFS · {pace} · 起音约 {section['attacks_per_second']} 次/秒"
         )
+    phrases = [f for f in info.get("phrases", []) if start < f["time"] < end]
+    for f in phrases:
+        t = f["time"]
+        if not conflicts(t - 0.05, t + 0.05, vocals):
+            notes.append(
+                f"乐句候选 · 成片 {at + t - start:.3f} 秒（源 {t:.3f} 秒，{f['why']}），复听是否收句。"
+            )
     trims = []
     for incoming in (True, False):
         sign = 1 if incoming else -1
@@ -224,7 +139,8 @@ def suggest(p, c, cues, source, protect, info):
             and other["at"] + other["dur"] > time - 0.001
             for other in cues
         )
-        options = [*info.get("valleys", []), *(s["in"] for s in sections)]
+        boundaries = [f["time"] for f in phrases]
+        options = [*boundaries, *info.get("valleys", []), *(s["in"] for s in sections)]
         # When the boundary sits inside dialogue, also try leaving a breath
         # after the line or getting out before it, without moving later sync.
         options.extend(
@@ -235,7 +151,9 @@ def suggest(p, c, cues, source, protect, info):
             and edge > 0.01
             and edge < source.get("duration", end) - 0.01
         ):
-            for t in sorted(options, key=lambda v: abs(v - edge)):
+            for t in sorted(
+                options, key=lambda v: (v not in boundaries, abs(v - edge))
+            ):
                 delta = sign * (t - edge)
                 if not 0.08 <= delta <= limit:
                     continue
@@ -265,7 +183,7 @@ def suggest(p, c, cues, source, protect, info):
     return candidate, notes
 
 
-def music_notes(p, data, total, cuts, protect):
+def music_notes(p, data, total, cuts, protect, tl=None):
     cues = read(p / "edit/music.json")["cues"]
     lines = [
         "# 配乐审片单",
@@ -278,29 +196,18 @@ def music_notes(p, data, total, cuts, protect):
         start = c["in"]
         lines.append(f"\n## {i + 1} · {c['id']} · {a:.3f}–{b:.3f} s · {c['db']} dB")
         info = profile_for(p, c, data[c["id"]])
-        beats = c.get("beats", [] if "bpm" in c else info.get("beats", []))
+        beats = grid(c, info, start, start + c["dur"])
         bpm = c.get("bpm", info.get("bpm"))
-        if bpm is not None:
-            num(bpm, 20, 400)
-        if beats:
-            beats = [
-                num(t, 0, data[c["id"]]["duration"])
-                for t in beats
-                if start <= t < start + c["dur"]
-            ]
+        if beats and "bpm" in c and "beats" not in c:
+            lines.append(f"- {bpm} BPM 恒速估算，遇变速、自由拍或半拍误判须改用手标。")
+        elif beats:
             lines.append(
                 f"- 实测或手标拍点 {len(beats)} 个，BPM {bpm or '未知'}。复听强弱拍。"
             )
-        elif bpm and "first" in c:
-            first = num(c["first"])
-            beats = [
-                first + j * 60 / bpm
-                for j in range(int((start + c["dur"] - first) * bpm / 60) + 1)
-                if first + j * 60 / bpm >= start
-            ]
-            lines.append(f"- {bpm} BPM 恒速估算，遇变速、自由拍或半拍误判须改用手标。")
         else:
             lines.append("- 无可靠拍点，按乐句和现场声试听。")
+        if info.get("key"):
+            lines.append(f"- 全曲调性估计 {info['key']['name']}，交界处另看局部。")
         if "vocals" not in c:
             lines.append("- 歌声区间未知，需试听。")
         for lo, hi in c.get("vocals", []):
@@ -334,5 +241,101 @@ def music_notes(p, data, total, cuts, protect):
                 lines.append(
                     f"- 与 {prev['id']} 重叠 {hi - lo:.3f} s，核对淡入淡出、低频和双人声。"
                 )
+    if cues:
+        lines.extend(["", "## 换歌与留白", ""])
+        for a, b in pairwise(sorted(cues, key=lambda c: c["at"])):
+            if a["id"] != b["id"]:
+                profiles = [profile_for(p, c, data[c["id"]]) for c in (a, b)]
+                lines.append(f"- {b['at']:.3f} 秒 · " + assess(a, b, *profiles)[2])
+                if "vocals" not in a or "vocals" not in b:
+                    lines.append("- 歌声未标全，先核对交界处。")
+        lines.extend(
+            "- " + note for _, _, note in breaks(p, cues, tl or {}, total, protect)
+        )
     write(p / "edit/music-review.md", "\n".join(lines) + "\n")
     return cues
+
+
+def audition(p, cues, data, tl, total, protect, locked=False, order=None, rests=None):
+    """Keep directed revisions isolated from automatic suggestions."""
+    plan = arrange(cues, order)
+    points = []
+
+    def voice(c):
+        return voices(p, c, data[c["id"]])
+
+    def point(name, current, suggested, notes):
+        points.append(
+            {"name": name, "current": current, "suggested": suggested, "notes": notes}
+        )
+
+    def span(c):
+        return [c["at"], c["at"] + c["dur"]]
+
+    if order or rests:
+        if order:
+            for i, (index, c) in enumerate(zip(order, plan), 1):
+                point(
+                    f"原第 {index} 段 → 第 {i} 段",
+                    span(cues[index - 1]),
+                    span(c),
+                    [c["id"] + " · 保持选段长度和间隔，复听画面、歌词和对白。"],
+                )
+            for a, b in pairwise(plan):
+                if a["id"] != b["id"]:
+                    profiles = [profile_for(p, c, data[c["id"]]) for c in (a, b)]
+                    point(
+                        "换歌",
+                        [b["at"]],
+                        [b["at"]],
+                        [assess(a, b, *profiles)[2] + "。仅比较新顺序。"],
+                    )
+        if rests:
+            plan = withdraw(plan, rests, total, voice)
+            for a, b in rests:
+                point(
+                    "撤歌",
+                    [a, b],
+                    [a, b],
+                    ["只留原声。恢复时沿用原声画对应，复听是否切句。"],
+                )
+        return plan, points
+
+    info = {c["id"]: profile_for(p, c, data[c["id"]]) for c in plan}
+    timeline = sorted(plan, key=lambda c: c["at"])
+    for a, b in pairwise(timeline):
+        if a["id"] == b["id"]:
+            continue
+        t = b["at"]
+        if any(
+            c is not a
+            and c is not b
+            and c["at"] < t + 2.5
+            and c["at"] + c["dur"] > t - 2.5
+            for c in plan
+        ):
+            continue
+        note = transition(
+            a,
+            b,
+            info[a["id"]],
+            info[b["id"]],
+            data[b["id"]]["duration"],
+            tl.get("layers", []),
+            protect,
+            locked
+            or any(
+                c["id"] == b["id"] and abs(c["at"] - t - b["dur"]) < 1e-6 for c in plan
+            ),
+            voice(a),
+            voice(b),
+        )
+        point("换歌", [t], [b["at"]], [note])
+    options = []
+    for i, c in enumerate(plan):
+        candidate, notes = suggest(p, c, plan, data[c["id"]], protect, info[c["id"]])
+        options.append(candidate)
+        point(f"第 {i + 1} 段", span(cues[i]), span(candidate), notes)
+    for a, b, note in breaks(p, cues, tl, total, protect):
+        point("对比原声", [a, b], [a, b], [note])
+    return options, points

@@ -134,7 +134,7 @@ def plan(p, finish=False, cfg=None, *, trial=None, music_only=False):
         for c in proposed:
             layer(c)
             num(c.get("duck_db", cfg["duck_db"]), -60, 0)
-        cues = music_notes(p, data, total, cuts[:-1], protect)
+        cues = music_notes(p, data, total, cuts[:-1], protect, tl)
         for cue in cues:
             cue.setdefault("duck_db", cfg["duck_db"])
         if music_first:

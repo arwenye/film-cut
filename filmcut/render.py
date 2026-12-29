@@ -349,39 +349,37 @@ def mix(
     return tracks
 
 
-def music_preview(p):
+def music_preview(p, order=None, rests=None):
     """Use the approved rough cut, which already contains the non-music layers."""
     s = state(p)
     check(current(p, s) in ("screen", "final"), "先确认当前原声粗剪，再试听配乐")
     rough = s["renders"]["rough"]["file"]
     cfg = config.project(p)
-    _, data, d, cues, protect = plan(p, cfg=cfg, music_only=True)
+    tl, data, d, cues, protect = plan(p, cfg=cfg, music_only=True)
     check(cues, "请先在 edit/music.json 选择有使用依据的音乐段落")
     original = read(p / "edit/music.json")
-    options, points = [], []
-    for cue in cues:
-        src = data[cue["id"]]
-        info = music.profile_for(p, cue, src)
-        candidate, notes = music.suggest(p, cue, cues, src, protect, info)
-        options.append(candidate)
-        points.append(
-            {
-                "current": [cue["at"], cue["at"] + cue["dur"]],
-                "suggested": [candidate["at"], candidate["at"] + candidate["dur"]],
-                "notes": notes,
-            }
-        )
+    options, points = music.audition(
+        p,
+        original["cues"],
+        data,
+        tl,
+        d,
+        protect,
+        cfg.get("music_priority") == "bgm_first",
+        order,
+        rests,
+    )
     folder = p / "cache/music" / stamp()
     folder.mkdir(parents=True)
     mix(p, folder, data, [], cues, protect, d, False, False, picture=p / rough)
-    changed = options != cues
+    changed = options != original["cues"]
     if changed:
         mix(
             p,
             folder,
             data,
             [],
-            options,
+            [{"duck_db": cfg["duck_db"], **c} for c in options],
             protect,
             d,
             False,
@@ -399,9 +397,6 @@ def music_preview(p):
     files = {"原声": "../../../" + rough, "当前": "film.mp4"}
     if changed:
         files["建议"] = "audition.mp4"
-        for before, after in zip(original["cues"], options):
-            if "duck_db" not in before:
-                after.pop("duck_db", None)
         write(folder / "music.json", {**original, "cues": options})
     template = Path(__file__).with_name("listen.html").read_text(encoding="utf8")
     payload = json.dumps([files, points], ensure_ascii=False).replace("<", "\\u003c")

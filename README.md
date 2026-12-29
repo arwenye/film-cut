@@ -115,7 +115,7 @@ python3.12 -m filmcut projects/try config --preset essay --dry-run
 
 **音乐来得太早、断得太快？** 说“让我对比原声、现在的剪法和建议版，尤其听听他最后一句话”。原声粗剪通过后可直接跳到音乐进出处试听。想在达芬奇里自己调，让 Codex 导出独立音轨。
 
-[试听和达芬奇分轨](docs/music-captions.md#听听音乐为什么突兀) · [选曲与四轨字幕指南](docs/music-captions.md) · [可直接套用的 JSON](examples/music-first.json)
+[两首歌怎么接、哪里该撤歌](docs/music-captions.md#让两首歌接得自然) · [试听和达芬奇分轨](docs/music-captions.md#听听音乐为什么突兀) · [选曲与四轨字幕指南](docs/music-captions.md) · [可直接套用的 JSON](examples/music-first.json)
 
 ## 加一点动态包装
 
