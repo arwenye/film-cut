@@ -1,10 +1,13 @@
 ---
 name: film-bgm
-description: 选择本地配乐、安排音乐切点、试听或调整混音。
+description: 按情绪规划配乐与留白、找实拍环境声、分析歌曲、换歌、卡点或试听混音时使用。
 ---
 
-按需查 docs/music-captions.md 的选曲方式、docs/timeline.md 的选段格式。music-list 整理已授权候选。只用用户提供或有权访问的音乐，不抓取曲目、补写缺失歌词或仿制旋律。无法试听时标明待核。
+只用用户提供或已授权访问的本地音乐。无法试听时标明待核。不抓歌、不补写缺失的歌词或旋律。仅按这次任务读对应说明。
 
-先听现场声。配乐优先在镜头表前定选段，故事优先在原声粗剪通过后选。选曲意图留在 music_sources，决定采用后才写 edit/music.json，逐段记使用依据。
+- 找曲目、段落、和弦、拍点和乐句 → [分析](references/analysis.md)
+- 整片情绪、选曲与留白 → [编排](references/scoring.md)
+- 换歌，寻找实拍环境声 → [过渡](references/transition.md)
+- 对照试听、采纳或导出分轨 → [混音](references/mixing.md)
 
-按需用 beats。用 check 或声画阶段的 check --mix 看 edit/music-review.md，核对乐句、关键动作和对白保护区。只建议有表达价值的落点，保留无音乐对照。取舍写 edit/mix.md。
+配乐优先在镜头表前定选段，故事优先先听原声粗剪。选曲意图在 music_sources，正式选段在 edit/music.json，逐段记录使用依据。只向导演展示最值得比较的一处，给出时间和听感取舍。

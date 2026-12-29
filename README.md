@@ -117,7 +117,11 @@ python3.12 -m filmcut projects/try config --preset essay --dry-run
 
 > 这次配乐优先，从我给的歌单里找。歌词放上方，译文用小一号的暖白色。对白在下方正中，旁白靠右。保留所有对话前的呼吸声。
 
-[选曲与四轨字幕指南](docs/music-captions.md) · [可直接套用的 JSON](examples/music-first.json)
+**音乐来得太早、断得太快？** 说“让我对比原声、现在的剪法和建议版，尤其听听他最后一句话”。原声粗剪通过后可直接跳到音乐进出处试听。想在达芬奇里自己调，让 Codex 导出独立音轨。
+
+**想听整片怎么配乐？** 直接说“[按情绪排完整部片](docs/music-captions.md#整片配乐与留白)。告别那一刻只听脚步。两首歌之间，从同场原片里找几秒街声，给我听加和不加的区别。”
+
+[找主副歌和换歌点](docs/music-captions.md#找主副歌和换歌点) · [两首歌怎么接、哪里该撤歌](docs/music-captions.md#让两首歌接得自然) · [试听和达芬奇分轨](docs/music-captions.md#听听音乐为什么突兀) · [选曲与四轨字幕指南](docs/music-captions.md) · [可直接套用的 JSON](examples/music-first.json)
 
 ## 加一点动态包装
 

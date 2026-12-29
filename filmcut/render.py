@@ -1,26 +1,42 @@
 """Frame-quantized, local renders. Work in unique folders, never overwrite a cut."""
 
 import json
+from itertools import accumulate
 from pathlib import Path
 
-from . import captions, config, delivery, grading, joins, motion, revision
+from . import (
+    captions,
+    config,
+    delivery,
+    grading,
+    joins,
+    motion,
+    music,
+    music_ambience,
+    revision,
+)
 from .core import (
     STAGES,
     check,
+    current,
     data_hash,
     digest,
     ff,
     files,
     input_hashes,
     invalidate,
+    num,
     probe,
+    read,
     require,
     run,
     stamp,
     state,
     write,
 )
-from .edit import plan
+from .edit import plan, validate_layer
+from .media import verify_source
+from .music_scoring import bridge_gaps, score
 
 
 def picture_filters(
@@ -221,17 +237,33 @@ def mix(
     *,
     tr=None,
     rec709=False,
+    picture="picture.mov",
+    stems=False,
 ):
-    args = ["-i", "picture.mov"]
-    graph = []
+    args = ["-i", picture]
+    graph, tracks = [], []
     for i, c in enumerate([*layers, *cues], 1):
         args += ["-ss", c["in"], "-t", c["dur"], "-i", data[c["id"]]["path"]]
         chain = [
             "aresample=48000",
             "asetpts=PTS-STARTPTS",
             "aformat=channel_layouts=stereo",
-            f"volume={c['db']}dB",
         ]
+        prefix = f"[{i}:a:0]"
+        if stems:
+            # Dry clips on a shared clock. Leave gain, fades and ducking editable.
+            role = c["role"] if i <= len(layers) else "bgm"
+            name = f"{i:03}-{role}.wav"
+            tracks.append(name)
+            graph.append(prefix + ",".join(chain) + f",asplit=2[dry{i}][wet{i}]")
+            graph.append(
+                f"[dry{i}]atrim=end_sample={round(c['dur'] * 48000)},"
+                f"adelay={round(c['at'] * 48000)}S:all=1,apad,"
+                f"atrim=end_sample={round(d * 48000)}[track{i}]"
+            )
+            prefix = f"[wet{i}]"
+            chain = []
+        chain.append(f"volume={c['db']}dB")
         if c.get("fade_in"):
             chain.append(f"afade=t=in:d={c['fade_in']}")
         if c.get("fade_out"):
@@ -245,14 +277,14 @@ def mix(
             ]
             if local:
                 chain.append(duck(local, c["duck_db"]))
-        graph.append(f"[{i}:a:0]" + ",".join(chain) + f"[s{i}]")
+        graph.append(prefix + ",".join(chain) + f"[s{i}]")
     count = len(layers) + len(cues)
     inputs = "[0:a:0]" + "".join(f"[s{i}]" for i in range(1, count + 1))
     graph.append(
         inputs
         + f"amix=inputs={count + 1}:duration=first:normalize=0,alimiter=limit=0.85:level=0:latency=1,apad,atrim=duration={d}[mix]"
     )
-    script = "mix.ffgraph" if output == "film.mp4" else "audition.ffgraph"
+    script = "mix.ffgraph" if output == "film.mp4" else Path(output).stem + ".ffgraph"
     write(folder / script, ";".join(graph))
     video = (
         [
@@ -303,8 +335,154 @@ def mix(
         "-movflags",
         "+faststart",
         output,
+        *(
+            arg
+            for i, name in enumerate(tracks, 1)
+            for arg in (
+                "-map",
+                f"[track{i}]",
+                "-map_metadata",
+                "-1",
+                "-c:a",
+                "pcm_s24le",
+                "-rf64",
+                "auto",
+                name,
+            )
+        ),
         cwd=folder,
     )
+    for name in tracks:
+        audio = probe(p, folder / name)["streams"][0]
+        check(
+            int(audio["sample_rate"]) == 48000
+            and audio["channels"] == 2
+            and int(audio["duration_ts"]) == round(d * 48000),
+            f"{name} 分轨长度异常",
+        )
+    return tracks
+
+
+def music_preview(p, order=None, rests=None, *, arc=None, ambience=None):
+    """Audition against the approved rough. It already contains the original layers."""
+    s = state(p)
+    check(current(p, s) in ("screen", "final"), "先确认当前原声粗剪，再试听配乐")
+    check(
+        arc is None or not (order or rests),
+        "整片计划请单独试听，不叠加 --order 或 --rest",
+    )
+    rough = s["renders"]["rough"]["file"]
+    cfg = config.project(p)
+    tl, data, d, cues, protect = plan(p, cfg=cfg, music_only=True)
+    original = read(p / "edit/music.json")
+    base = original["cues"]
+    folder = p / "cache/music" / stamp()
+    folder.mkdir(parents=True)
+    bridges = []
+    if arc is not None:
+        curve = read(p / arc)
+        options, points, bridges = score(p, curve, base, data, d, protect)
+        check(
+            ambience is None or bridges, "请在需要寻找环境声的留白段标记 bridge 为 true"
+        )
+        write(folder / "plan.json", curve)
+    else:
+        check(cues, "请先选择有使用依据的音乐段落，或用 --plan 试听整片计划")
+        if ambience is not None:
+            check(rests or not order, "换序借声请同时指定 --rest")
+            bridges = rests or bridge_gaps(base)
+    extra, notes = [], []
+    if bridges:
+        extra, notes = music_ambience.find(
+            p, folder, p / rough, tl, data, d, protect, bridges, ambience
+        )
+        for layer in extra:
+            validate_layer(data, layer, d, ambience=True)
+        if arc is None and not rests:
+            # Only open a new gap if there is actually sound to try in it.
+            rests = [(c["at"], c["at"] + c["dur"]) for c in extra]
+    if arc is None:
+        options, points = (
+            (base, [])
+            if bridges and not rests
+            else music.audition(
+                p,
+                base,
+                data,
+                tl,
+                d,
+                protect,
+                cfg.get("music_priority") == "bgm_first",
+                order,
+                rests,
+            )
+        )
+
+    for c in options:
+        validate_layer(data, c, d)
+        num(c.get("duck_db", cfg["duck_db"]), -60, 0)
+    if arc is not None:
+        cuts = list(accumulate(shot["dur"] for shot in tl["shots"]))
+        music.music_notes(
+            p, data, d, cuts[:-1], protect, tl, trial=(options, folder, points)
+        )
+    points.extend(notes)
+    if arc is not None:
+        points.sort(key=lambda point: point["current"][0])
+    files = {"原声": "../../../" + rough, "当前": "film.mp4"}
+    mix(p, folder, data, [], cues, protect, d, False, False, picture=p / rough)
+    changed = options != base
+    trial = [{"duck_db": cfg["duck_db"], **c} for c in options]
+    if changed:
+        files["建议"] = "audition.mp4"
+        mix(
+            p,
+            folder,
+            data,
+            [],
+            trial,
+            protect,
+            d,
+            False,
+            False,
+            files["建议"],
+            picture=p / rough,
+        )
+        write(folder / "music.json", {**original, "cues": options})
+    if extra:
+        files["加环境声"] = "room.mp4"
+        mix(
+            p,
+            folder,
+            data,
+            extra,
+            trial,
+            protect,
+            d,
+            False,
+            False,
+            files["加环境声"],
+            picture=p / rough,
+        )
+        candidate = read(p / "edit/timeline.json")
+        candidate.setdefault("layers", []).extend(extra)
+        write(folder / "timeline.json", candidate)
+    for key in {c["id"] for c in [*options, *extra]}:
+        verify_source(key, data[key])
+    check(
+        s == state(p)
+        and current(p, s) in ("screen", "final")
+        and original == read(p / "edit/music.json")
+        and cfg == config.project(p),
+        "工程已变，重新试听",
+    )
+    template = Path(__file__).with_name("listen.html").read_text(encoding="utf8")
+    payload = json.dumps([files, points], ensure_ascii=False).replace("<", "\\u003c")
+    write(folder / "index.html", template.replace("__MUSIC__", payload))
+    return {
+        "review": (folder / "index.html").relative_to(p).as_posix(),
+        "changed": changed or bool(extra),
+    }
 
 
 def qc(p, folder, total, fps, w, h, tr, rec709, notes):
@@ -373,7 +551,10 @@ def qc(p, folder, total, fps, w, h, tr, rec709, notes):
     )
 
 
-def render(p, stage, *, uhd=False, hdr=False, against=None, allow=(), lock=()):
+def render(
+    p, stage, *, uhd=False, hdr=False, stems=False, against=None, allow=(), lock=()
+):
+    check(not stems or stage != "rough", "分轨请使用 render screen 或 final --stems")
     check(
         stage == "final" or not (uhd or hdr),
         "--4k 和 --hdr 仅用于 render final，审片版保留低清 SDR",
@@ -475,7 +656,7 @@ def render(p, stage, *, uhd=False, hdr=False, against=None, allow=(), lock=()):
     )
     for i in range(len(listing)):
         (folder / f"{i:05}.mov").unlink()
-    mix(
+    tracks = mix(
         p,
         folder,
         data,
@@ -487,6 +668,7 @@ def render(p, stage, *, uhd=False, hdr=False, against=None, allow=(), lock=()):
         final,
         tr=tr,
         rec709=rec709,
+        stems=stems,
     )
     audition = not finish and bool(cues)
     if audition:
@@ -551,7 +733,26 @@ def render(p, stage, *, uhd=False, hdr=False, against=None, allow=(), lock=()):
         ensure_ascii=False,
     ).replace("<", "\\u003c")
     page = Path(__file__).with_name("review.html").read_text(encoding="utf8")
-    (folder / "picture.mov").unlink()
+    if stems:
+        write(
+            folder / "handoff.json",
+            {
+                "fps": fps,
+                "seconds": d,
+                "timeline": tl,
+                "music": cues,
+                "tracks": dict(zip(tracks, [*tl.get("layers", []), *cues])),
+            },
+        )
+        write(
+            folder / "handoff.md",
+            f"# 声音精修 · {fps} fps\n\n把 picture.mov 和本目录的 WAV 分轨在同一起点对齐。"
+            "MOV 自带剪好的主声，WAV 含头尾留白，未加音量、渐变或对白避让。"
+            "先降低推子再试听，film.mp4 只用于对照，避免叠音。\n\n"
+            "原片与工程请一起保管。换长选段时按 handoff.json 的素材 ID 在原工程找源文件。\n",
+        )
+    else:
+        (folder / "picture.mov").unlink()
     rev.update(version=folder.name, titles=revision.titles(folder), audition=audition)
     manifest = {**item, "revision": rev, "revision_hash": data_hash(rev)}
     if against:
@@ -575,6 +776,8 @@ def render(p, stage, *, uhd=False, hdr=False, against=None, allow=(), lock=()):
     }
     if against:
         result["comparison"] = audit
+    if stems:
+        result["handoff"] = (folder / "handoff.md").relative_to(p).as_posix()
     if uhd or hdr:
         result.update(
             delivery=spec,
