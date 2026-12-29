@@ -24,8 +24,13 @@
 - grade 为 SDR 试色，brightness 范围 −0.3 到 0.3，contrast 为 0.5 到 1.5，saturation 为 0 到 2。HDR 原片不能套用 grade 或 color。缺少标签不能证明是 SDR。不要直接剪未经确认的广色域素材。
 - [参考调色](color.md)由 color apply 在选中镜头中写入 color 对象，含 version、match 和 look。顺序为原有 grade、机位匹配、共同风格、补边和淡黑，最后才合成字幕。配色随镜头保留，换源或改变光线后重新试色。
 - [转场](transitions.md)由 transition apply 写在前镜的 transition 字段。to 记录后镜 ID 和源入点，recipe 固化画面、声音与各自时长。程序先处理各镜调色，再以原切点合成画面和主声，最后叠加其他音轨与字幕。重排镜头后需核对接点。
-- layers 接受独立音频文件，role 可为 vo、sfx、ambience。只有 ambience 也能引用有声视频的 ID，直接使用第一条音轨。可先[从实拍中找环境声](music-captions.md#整片配乐与留白)。in 为源秒，at 为上片时间，dur 为使用长度。所有 db 是相对原声增益，范围 −96 至 +12。protect 是成片上的保护区间，外加 vo 自动保护。CLI 没有自动识别所有现场对白。
-- 执行 check 检查越界、时长、色彩等。edit/checks.md 是技术提醒。多轨混音请留足余量。
+- 有对白或叠加音轨时核对[声音与保护区](#声音与保护区)。执行 check 检查越界、时长、色彩等。edit/checks.md 是技术提醒。
+
+### 声音与保护区
+
+在 `edit/timeline.json` 的 `protect` 用成片秒标记需保留的同期声，例如 `[[3.4,6.7]]`。程序会自动保护 `vo`，现场对白需要人工标注。保留原话来源，重录或跨切口的对白要回听。
+
+`layers` 接受独立音频文件，role 可为 vo、sfx、ambience。只有 ambience 也能引用有声视频的 ID，直接使用第一条音轨。可先[从实拍中找环境声](music-captions.md#从原片找环境声)。in 为源秒，at 为上片时间，dur 为使用长度。所有 db 是相对原声增益，范围 −96 至 +12。多轨混音请留足余量。
 
 ## edit/music.json
 
@@ -52,6 +57,6 @@
 
 ## 字幕与导出
 
-rough 是带原声和 layers 的无配乐、无字幕版。通过后可执行 transcribe --model small --language zh，在输出的缓存目录校对逐词时间戳和 SRT，把确认文本分到 edit/subtitles.srt（对白）与 edit/narration.srt（旁白）。UTF-8 标准 SRT 允许一个时间块内分两行，不得重叠或越界。空文件不烧字幕。校对台词、读速、字形与安全区。screen 和 final 将非空字幕转为 ASS，默认使用 80/100 毫秒淡入淡出，可按轨道配置，保留独立 SRT 和 ASS。
+rough 是带原声和 layers 的无配乐、无字幕版。通过后在 screen 阶段可导入与粗剪同轴的 SRT，或执行 transcribe --model small --language zh，在输出的缓存目录校对逐词时间戳和 SRT，把确认文本分到 edit/subtitles.srt（对白）与 edit/narration.srt（旁白）。UTF-8 标准 SRT 允许一个时间块内分两行，不得重叠或越界。空文件不烧字幕。校对台词、读速、字形与安全区。screen 和 final 将非空字幕转为 ASS，默认使用 80/100 毫秒淡入淡出，可按轨道配置，保留独立 SRT 和 ASS。
 
 输出目录中的 review.html 和 film.mp4 要放在一起。rough 与 screen 的画幅与 final 一致，像素尺寸见 [画幅表](config.md)。默认使用 H.264 8 位与 AAC 立体声。可选 [4K 和 HDR 网络版](delivery.md)，HDR 成片用 HEVC Main 10 和可选字幕轨。

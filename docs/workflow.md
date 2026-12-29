@@ -40,7 +40,7 @@ ffmpeg -hide_banner -filters | grep -E ' ass |ebur128|alimiter|lut3d|zscale|tone
 
 ## 开一部片子
 
-在 Codex 中打开仓库根目录。若未发现技能，可指定 [film-cut](../.agents/skills/film-cut/SKILL.md)。以下是手动操作示例。Windows 用 PowerShell，Mac 把 py -3.12 换成 python3.12，用 P="projects/pilot" 设置工程路径，素材盘用 /Volumes/盘名/目录。
+在 Codex 中打开仓库根目录。若未发现技能，可指定 [film-cut](../.agents/skills/film-cut/SKILL.md)。新片用新目录，已有工程直接[续剪](#续剪与意见核对)。以下是手动操作示例。Windows 用 PowerShell，Mac 把 py -3.12 换成 python3.12，用 P="projects/pilot" 设置工程路径，素材盘用 /Volumes/盘名/目录。
 
 ```powershell
 $P = "projects/pilot"
@@ -94,7 +94,7 @@ py -3.12 -m filmcut $P relink "E:\旅行" "F:\旅行"
 
 ## 每次只做一阶段
 
-先看当前阶段和状态。仅在导演明确通过当前版本时执行该阶段的 approve。配乐优先时按[创作顺序](music-captions.md#选择工作顺序)提前选段。
+按[当前状态](#续剪与意见核对)选择本阶段，只在导演明确通过当前版本时执行该阶段的 approve。按本片 `music_priority` 确定[创作顺序](music-captions.md#选择工作顺序)。配乐优先在确认镜头表前选段，故事优先在原声粗剪通过后选曲。
 
 |看到的阶段|操作和停下来的位置|
 |---|---|
@@ -105,9 +105,11 @@ py -3.12 -m filmcut $P relink "E:\旅行" "F:\旅行"
 |screen|可选 transcribe，校对字幕和音乐，按需[试映包装](motion.md)，更新 mix.md，运行 render screen。需要提前看风险时才单独运行 check --mix。完整试听后 approve screen|
 |final|运行 render final，按需选择[4K 与 HDR](delivery.md)，核对实际画幅、字幕、授权及报告，通看后决定是否发布|
 
-通过原声粗剪后，如需转到 ChatCut，先[生成交接单](chatcut.md)并核对接收项目。单纯准备不会改变剪辑进度。
+跨阶段时按需选用专项 Skill。构思和编排用 film-story，素材用 film-ingest，画面用 film-picture，台词与字幕用 film-dialogue，配乐用 film-bgm，审片与交付用 film-deliver。
 
-各操作前加 `py -3.12 -m filmcut $P`，approve 结尾加 `--note "本人意见"`。影片输出在新版本目录。每版审片页导出的意见要在关页前保存。把 JSON 交给 Codex 并说明“只改第二条，其余先讨论”。
+通过原声粗剪后，如需转到 ChatCut，先[生成交接单](chatcut.md#codex-操作顺序)并核对接收项目。单纯准备不会改变剪辑进度。
+
+各操作前加 `py -3.12 -m filmcut $P`，approve 结尾加 `--note "本人意见"`。render 内置预检，输出到新版本目录。只给导演当前有效的审片入口，异常查该版 report.md 和[本机日志](#命令与排错)。离开审片页前导出意见，把 JSON 交给 Codex 并说明“只改第二条，其余先讨论”。
 
 ## 续剪与意见核对
 
@@ -116,7 +118,7 @@ py -3.12 -m filmcut $P status
 py -3.12 -m filmcut $P status --notes "E:\审片\版本-notes.json"
 ```
 
-续剪先看 status 和 project.md。有批注文件时直接用 status --notes 即可。stage 是所处阶段，state 决定下一步。批准或撤回会返回后续状态，无需紧接着再查。status.md 保留可读详情。
+续剪先看 status 和 project.md。有批注文件时直接用 status --notes 即可。stage 是所处阶段，state 决定下一步。[预览文件](#别把预览当作审核)的路径本身不能说明审核状态。批准或撤回会返回后续状态，无需紧接着再查。status.md 保留可读详情。
 
 |返回状态|含义|
 |---|---|

@@ -32,7 +32,7 @@
 
 ## 交给 Codex 的执行细节
 
-先按[工作流](workflow.md)安装 Python、FFprobe 与含 `xfade`、`libx264` 的 FFmpeg。命令从仓库根目录运行。下例使用 PowerShell 已建工程，macOS 把 `py -3.12` 换成 `python3.12`，用 `P="projects/pilot"` 和 `"$P"`。
+先定位一个接点，[选择画面和声音接法](#先选接法)。只做试剪时跳过收藏与采纳。要比较配乐和字幕，加 `--full` 看[完整声画](#完整声画预览)。环境要求见[安装说明](workflow.md#在哪台电脑工作)。命令从仓库根目录运行。下例使用 PowerShell 已建工程，macOS 把 `py -3.12` 换成 `python3.12`，用 `P="projects/pilot"` 和 `"$P"`。
 
 ```powershell
 $P = "projects/pilot"

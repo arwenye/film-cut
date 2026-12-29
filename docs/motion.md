@@ -80,7 +80,7 @@ npm ci --prefix motion
 
 ### 试同一张图
 
-完成上方首次安装后，在仓库根运行。先从 `edit/index.html` 或素材表取得真实 ID。示例取原视频第 7.8 秒，照片省略 `--at`。Mac 把 `py -3.12` 换成 `python3.12`。
+完成[首次安装](#首次使用)后，在仓库根运行。先从 `edit/index.html` 或素材表取得真实 ID。示例取原视频第 7.8 秒，照片省略 `--at`。Mac 把 `py -3.12` 换成 `python3.12`。
 
 ```powershell
 py -3.12 -m filmcut projects/pilot motion poster 素材ID examples/zine.json --at 7.8
@@ -101,7 +101,7 @@ py -3.12 -m filmcut projects/pilot motion poster 素材ID examples/zine.json --a
 
 ## 试映、采用与恢复
 
-以下以 Windows PowerShell 为例。Mac 把 `py -3.12` 换成 `python3.12`，设置 `P="projects/pilot"`。每次只执行当前需要的一步。
+原声粗剪通过后，把完整的[包装单](#包装单)另存为草案，保留未改的条目。以下以 Windows PowerShell 为例。Mac 把 `py -3.12` 换成 `python3.12`，设置 `P="projects/pilot"`。每次只执行当前需要的一步。
 
 ```powershell
 $P = "projects/pilot"
