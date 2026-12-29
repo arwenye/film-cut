@@ -5,12 +5,18 @@ import shutil
 from copy import deepcopy
 
 from . import config
-from .core import check, data_hash, digest, read, stamp, write
+from .core import check, data_hash, digest, input_hashes, read, stamp, write
 from .media import catalog
 
 
 def context(p, tl, cfg):
     return data_hash([tl, cfg, digest(p / "edit/catalog.json")])
+
+
+def screen_context(p):
+    hashes = input_hashes(p, "screen", config.project(p))
+    check(hashes is not None, "请检查配乐、字幕与混音文件")
+    return data_hash(hashes)
 
 
 def set_layer(shot, field, layer, validate):
@@ -39,6 +45,11 @@ def load_trial(p, field, trial):
 def commit(p, field, trial, stage, validate):
     trial_data = load_trial(p, field, trial)
     variants = trial_data["variants"]
+    if "screen" in trial_data and stage != "before":
+        check(
+            screen_context(p) == trial_data["screen"],
+            "配乐、字幕或包装有变，请重新预览",
+        )
     path = p / "edit/timeline.json"
     tl = read(path)
     before = digest(path)

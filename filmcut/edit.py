@@ -103,7 +103,9 @@ def validate_layer(data, c, total, *, ambience=False):
     )
 
 
-def plan(p, finish=False, cfg=None, *, trial=None, music_only=False):
+def plan(
+    p, finish=False, cfg=None, *, trial=None, music_only=False, preview_folder=None
+):
     cfg = config.project(p) if cfg is None else cfg
     data = catalog(p)
     tl = read(p / "edit/timeline.json") if trial is None else trial
@@ -194,7 +196,7 @@ def plan(p, finish=False, cfg=None, *, trial=None, music_only=False):
         if c["role"] == "vo":
             protect.append((c["at"], c["at"] + c["dur"]))
     notes.extend(joins.inspect(tl["shots"], data, fps, protect))
-    if trial is not None:
+    if trial is not None and preview_folder is None:
         return tl, data, total, [], protect
     cues = []
     music_first = cfg.get("music_priority") == "bgm_first"
@@ -208,7 +210,15 @@ def plan(p, finish=False, cfg=None, *, trial=None, music_only=False):
         for c in proposed:
             validate_layer(data, c, total)
             num(c.get("duck_db", cfg["duck_db"]), -60, 0)
-        cues = music_notes(p, data, total, cuts[:-1], protect, tl)
+        cues = music_notes(
+            p,
+            data,
+            total,
+            cuts[:-1],
+            protect,
+            tl,
+            trial=(proposed, preview_folder, []) if preview_folder else None,
+        )
         for cue in cues:
             cue.setdefault("duck_db", cfg["duck_db"])
         if music_first:
@@ -220,7 +230,7 @@ def plan(p, finish=False, cfg=None, *, trial=None, music_only=False):
         notes.extend(warnings)
         notes.extend(motion.warnings(motion.active(p, fps, total), fps, events, cfg))
     write(
-        p / "edit/checks.md",
+        (preview_folder or p / "edit") / "checks.md",
         f"# 技术预检 · {frames} 帧 · {total:.3f} s\n\n"
         + "\n".join("- " + n for n in notes),
     )

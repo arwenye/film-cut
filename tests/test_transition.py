@@ -10,10 +10,10 @@ import unittest
 from array import array
 from pathlib import Path
 
-from filmcut import grading, joins
+from filmcut import config, grading, joins
 from filmcut.core import current, decision, digest, ff, init, probe, read, state, write
 from filmcut.media import scan
-from filmcut.render import render
+from filmcut.render import render, window
 from filmcut.transition import estimate
 
 
@@ -114,6 +114,78 @@ class Transitions(unittest.TestCase):
         ]
         write(self.tl, {"shots": shots})
         return shots
+
+    def test_local_review_uses_film_clock_and_does_not_publish(self):
+        shots = self.scene()
+        p = self.p
+        ff(
+            p,
+            "-f",
+            "lavfi",
+            "-i",
+            "anoisesrc=d=3:seed=8:a=0.15:r=48000",
+            p / "raw/sound.wav",
+        )
+        scan(p, [], False)
+        key = next(
+            k for k, v in read(p / "edit/catalog.json").items() if v["kind"] == "audio"
+        )
+        cue = {
+            "id": key,
+            "in": 0,
+            "at": 0,
+            "dur": 3,
+            "db": 0,
+            "fade_out": 1,
+            "rights": "测试噪声",
+        }
+        write(p / "edit/music.json", {"cues": [cue]})
+        write(p / "edit/subtitles.srt", "1\n00:00:02,300 --> 00:00:02,600\nON CLOCK\n")
+        tl = {
+            "shots": shots,
+            "protect": [[1.9, 2.15]],
+            "layers": [
+                {**cue, "at": 2.55, "dur": 0.45, "fade_out": 0, "role": "ambience"}
+            ],
+        }
+        write(self.tl, tl)
+        before = state(p)
+        cache = p / "cache/part"
+        report = p / "edit/checks.md"
+        write(report, "original")
+        w = window(p, cache, tl, config.project(p), 2.0, 2.8)
+        self.assertEqual(w["frames"], 20)
+        self.assertEqual((cache / "list.txt").read_text().count("file "), 1)
+        preview = p / w["review"]
+        sound = audio(preview)
+        self.assertGreater(level(sound, 0.62), level(sound, 0.02) * 1.5)
+        raw = subprocess.check_output(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-i",
+                preview,
+                "-vf",
+                "scale=192:108",
+                "-pix_fmt",
+                "rgb24",
+                "-f",
+                "rawvideo",
+                "-",
+            ]
+        )
+        size = 192 * 108 * 3
+        self.assertGreater(max(raw[10 * size : 11 * size : 3]), max(raw[:size:3]) + 15)
+        r = self.cli("preview", "2", "--effect", "fade", "--full")
+        folder = (p / r["review"]).parent
+        for name in ("before", "after"):
+            self.assertEqual(len(frames(folder / (name + ".mp4"))), 75)
+        self.assertEqual(read(self.tl), tl)
+        self.assertEqual(report.read_text(), "original")
+        self.assertEqual(state(p), before)
+        write(p / "edit/subtitles.srt", "")
+        self.assertIn("重新预览", self.cli("apply", r["trial"], fail=True))
 
     def test_direction_and_ambiguous_reference(self):
         # Alternating stripes distinguish a moving picture from a stationary wipe.

@@ -10,7 +10,8 @@ from .core import check, ff, probe, read, stamp, write
 from .edit import plan
 from .media import VIDEO
 from .render import segment
-from .trials import commit, context, load_trial, set_layer
+from .render import window as render_window
+from .trials import commit, context, load_trial, screen_context, set_layer
 
 
 def options(commands):
@@ -24,6 +25,9 @@ def options(commands):
     study.add_argument("--end", type=float, required=True)
     preview = sub.add_parser("preview", help="对比一个接点，不改工程")
     preview.add_argument("after", type=int, help="在第几个镜头之后，从 1 开始")
+    preview.add_argument(
+        "--full", action="store_true", help="带配乐、独立音轨、包装和字幕对照"
+    )
     preview.add_argument("--preset", help="使用个人转场库中的名字")
     save = sub.add_parser("save", help="以新名字收藏参数，不保存素材")
     save.add_argument("name")
@@ -278,14 +282,21 @@ def preview(p, folder, a, library):
     window = (
         4 if max(joins.at(left)["audio_seconds"], value["audio_seconds"]) >= 2.99 else 3
     )
-    cut = excerpt(p, folder, proposal, cfg, i, "after", window)
-    excerpt(p, folder, tl, cfg, i, "before", window)
-    check(binding == context(p, read(path), config.project(p)), "工程有变，请重新预览")
-    write(
-        folder / "trial.json",
-        {"context": binding, "variants": {str(i): {"before": old, "after": new}}},
-    )
     time = sum(s["dur"] for s in tl["shots"][:i])
+    trial = {"context": binding, "variants": {str(i): {"before": old, "after": new}}}
+    if a.full:
+        trial["screen"] = screen_context(p)
+        start = max(0, time - window)
+        end = min(sum(s["dur"] for s in tl["shots"]), time + window)
+        cut = time - start
+        for name, version in (("before", tl), ("after", proposal)):
+            render_window(p, folder, version, cfg, start, end, name + ".mp4")
+        check(trial["screen"] == screen_context(p), "混音、字幕或包装有变，请重新预览")
+    else:
+        cut = excerpt(p, folder, proposal, cfg, i, "after", window)
+        excerpt(p, folder, tl, cfg, i, "before", window)
+    check(binding == context(p, read(path), config.project(p)), "工程有变，请重新预览")
+    write(folder / "trial.json", trial)
 
     def label(v):
         count = sum(joins.frames(v, cfg["fps"]))
@@ -300,6 +311,7 @@ def preview(p, folder, a, library):
     payload = {
         "id": folder.name,
         "cut": cut,
+        "full": a.full,
         "time": round(time, 4),
         "index": i,
         "fps": cfg["fps"],

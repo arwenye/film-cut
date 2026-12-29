@@ -45,6 +45,7 @@ footer{margin-top:18px;padding-top:14px;border-top:1px solid var(--line);overflo
 <script>
 const data=__TRIAL__, $=s=>document.querySelector(s), videos=[...document.querySelectorAll('video')], buttons=[...document.querySelectorAll('nav button')], seek=$('input');
 let active=videos[1];
+if(data.full)$('#tip').textContent='完整声画 · 包含本段已有音轨、配乐、字幕与包装。按 1、2 切换，保留播放位置。';
 $('#title').textContent='接点 '+data.index+'　·　全片 '+data.time.toFixed(3)+' 秒';
 $('#left').textContent='镜头 '+data.index;$('#right').textContent='镜头 '+(data.index+1);$('#id').textContent=data.id;
 function sync(){
