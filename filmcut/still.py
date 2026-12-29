@@ -68,8 +68,8 @@ def inspect(tl, data):
     for i, shot in enumerate(tl["shots"], 1):
         end = start + round(shot["dur"] * fps)
         tail, following = joins.frames(joins.at(shot), fps)
-        if "still" in shot:
-            item = shot["still"]
+        if "still_frame" in shot:
+            item = shot["still_frame"]
             validate(item)
             a, b = span(item, fps)
             check(start <= a < b <= end, f"第 {i} 镜静帧超出镜头，请按成片时间重新定位")
@@ -140,7 +140,11 @@ def paint(inputs, graph, stream, item, offset, fps, data, filters):
 def execute(p, a):
     if a.action != "preview":
         return trials.commit(
-            p, "still", a.trial, "after" if a.action == "apply" else "before", validate
+            p,
+            "still_frame",
+            a.trial,
+            "after" if a.action == "apply" else "before",
+            validate,
         )
     from .edit import plan
     from .render import window
@@ -180,15 +184,15 @@ def execute(p, a):
     if grade:
         item["grade"] = grade
     proposal = deepcopy(tl)
-    old = tl["shots"][i].get("still")
+    old = tl["shots"][i].get("still_frame")
     check(
         not old or span(old, fps) == span(item, fps),
         "这镜已有另一处静帧，请先恢复或拆镜",
     )
     check(old != item, "这镜已采用相同静帧")
-    proposal["shots"][i]["still"] = item
+    proposal["shots"][i]["still_frame"] = item
     plan(p, cfg=cfg, trial=deepcopy(proposal))
-    folder = p / "cache/still" / stamp()
+    folder = p / "cache/still_frame" / stamp()
     lo, hi = max(0, start - 2), min(edges[-1], end + 2)
     for name, version in (("before", tl), ("after", proposal)):
         window(p, folder, version, cfg, lo, hi, name + ".mp4")

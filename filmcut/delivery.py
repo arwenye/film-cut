@@ -80,7 +80,9 @@ def promote(tr):
 
 def choose(p, shots, data, hdr):
     sources = [data[shot["id"]] for shot in shots]
-    sources.extend(data[s["still"]["id"]] for s in shots if "id" in s.get("still", {}))
+    sources.extend(
+        data[s["still_frame"]["id"]] for s in shots if "id" in s.get("still_frame", {})
+    )
     curves = {tr for src in sources if (tr := signal(src))}
     if curves:
         filters = run(p, ["ffmpeg", "-hide_banner", "-filters"])

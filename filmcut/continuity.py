@@ -143,7 +143,7 @@ def review(p, tl, data, cfg, a):
             )
         if "transition" in left or left.get("fade_black") or shots[i].get("fade_black"):
             notes.append("有转场或黑场，另看完整预览")
-        if "still" in left or "still" in shots[i]:
+        if "still_frame" in left or "still_frame" in shots[i]:
             notes.append("取样来自底层镜头，有静帧时另看完整预览")
         rows.append(
             {

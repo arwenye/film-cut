@@ -660,9 +660,16 @@ def assemble(
                 )
 
             def paint(inputs, graph, stream, spans=spans, shot=shot, offset=start):
-                if "still" in shot:
+                if "still_frame" in shot:
                     stream = still.paint(
-                        inputs, graph, stream, shot["still"], offset, fps, data, filters
+                        inputs,
+                        graph,
+                        stream,
+                        shot["still_frame"],
+                        offset,
+                        fps,
+                        data,
+                        filters,
                     )
                 return motion.overlay(inputs, graph, stream, spans, directory, fps, tr)
 
@@ -680,7 +687,7 @@ def assemble(
                 tl["shots"][i - 1] if i else None,
                 tl["shots"][i + 1] if i + 1 < len(tl["shots"]) else None,
                 tr,
-                paint if spans or "still" in shot else None,
+                paint if spans or "still_frame" in shot else None,
             )
             start += n
             listing.append(

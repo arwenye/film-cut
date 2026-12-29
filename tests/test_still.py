@@ -27,9 +27,17 @@ def decode(path, audio=False):
 
 
 class Stills(unittest.TestCase):
+    def test_quiet_scene_labels_never_freeze_the_picture(self):
+        shots = [{"dur": 1, "still": flag} for flag in (True, False)]
+        tl = {"fps": 25, "shots": shots}
+        self.assertEqual(list(still.inspect(tl, {})), [])
+        shots[0]["still_frame"] = {"at": 0.5, "dur": 0.4, "why": "读清地址"}
+        self.assertEqual(len(list(still.inspect(tl, {}))), 1)
+        self.assertIs(shots[0]["still"], True)
+
     def test_guard(self):
         item = {"at": 1, "dur": 0.4, "why": "等一下"}
-        tl = {"fps": 25, "shots": [{"dur": 1}, {"dur": 1, "still": item}]}
+        tl = {"fps": 25, "shots": [{"dur": 1}, {"dur": 1, "still_frame": item}]}
         data = {"v": {"kind": "video", "duration": 1}, "p": {"kind": "image"}}
         self.assertEqual(next(still.inspect(tl, data))["at"], 1)
         for bad in [
@@ -44,9 +52,9 @@ class Stills(unittest.TestCase):
             {"in": 0},
         ]:
             with self.subTest(bad=bad), self.assertRaises(ValueError):
-                tl["shots"][1]["still"] = {**item, **bad}
+                tl["shots"][1]["still_frame"] = {**item, **bad}
                 list(still.inspect(tl, data))
-        tl["shots"][1]["still"] = item
+        tl["shots"][1]["still_frame"] = item
         tl["shots"][0]["transition"] = {
             "recipe": dict(joins.CUT, effect="fade", seconds=0.4)
         }
@@ -129,7 +137,7 @@ class Stills(unittest.TestCase):
         self.scene()
         item = {"at": 0.8, "dur": 0.4, "why": "看清动作"}
         for source, red in [({}, 30), ({"id": self.ids["video"], "in": 1.4}, 20)]:
-            self.timeline["shots"][1]["still"] = {**item, **source}
+            self.timeline["shots"][1]["still_frame"] = {**item, **source}
             out = render.window(
                 self.p, self.p / "cache" / str(red), self.timeline, self.cfg, 0.4, 1.6
             )

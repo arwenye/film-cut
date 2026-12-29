@@ -279,7 +279,7 @@ def preview(p, folder, a, library):
         1 <= i < len(tl["shots"]), "请指定两个相邻镜头间的接点，例如 1 表示第 1 镜之后"
     )
     left, right = tl["shots"][i - 1 : i + 1]
-    if "still" in left or "still" in right:
+    if "still_frame" in left or "still_frame" in right:
         a.full = True
     old = left.get("transition")
     base = joins.at(left)

@@ -298,9 +298,9 @@ class Tracks:
 
         fps = self.doc.fps
         for i, shot in enumerate(tl["shots"], 1):
-            if "still" not in shot:
+            if "still_frame" not in shot:
                 continue
-            item = shot["still"]
+            item = shot["still_frame"]
             a, b = still.span(item, fps)
             name = f"still-{i:03}.mov"
             with TemporaryDirectory(dir=folder) as temp:
@@ -540,7 +540,7 @@ def guide(report):
     ]
     if report.get("stills"):
         lines.append(
-            "still 轨单独交接无声静帧，已含构图和调色。停用可回看原镜，勿重复套 LUT。取帧时间或照片 ID 见 handoff.json 对应镜头的 source.still。"
+            "still 轨单独交接无声静帧，已含构图和调色。停用可回看原镜，勿重复套 LUT。取帧时间或照片 ID 见 handoff.json 对应镜头的 source.still_frame。"
         )
     if report.get("lut_files"):
         lines.extend(
