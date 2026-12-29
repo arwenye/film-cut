@@ -2,7 +2,7 @@
 
 [云端开发手册](https://chatgpt.com/space/page_d6b828a3a68c81919c10e75c5e000dac) 汇总功能、决策与使用方法。合并状态以各条记录链接的 GitHub 页面为准。
 
-## 2026-12-30 · [独立分支](https://github.com/arwenye/film-cut/tree/feature/source-comparison-review) · 回到整库对照
+## 2026-12-30 · [PR #19](https://github.com/arwenye/film-cut/pull/19) · 回到整库对照
 
 - **问题**　只检索选段会漏掉未标注原件，难以看出同一动作是否有更合适的机位。
 - **做法**　新增 [sources](scenes.md#回到整库对照) 本地对照页，区分分镜笔记、画面和声音引用。可选目录查漏、缩略图及多时点抽帧。默认只生成索引，不改变原有扫描、选片或审核。
