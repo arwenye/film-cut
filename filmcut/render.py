@@ -739,6 +739,10 @@ def render(
 
     snapshot = inputs()
     tl, data, d, cues, protect = plan(p, finish, cfg)
+    subtitles = []
+    if finish and not hdr:
+        events, _ = captions.tracks(p, cfg, cues, d)
+        subtitles = captions.check_fonts(p, cfg, events, layers=not final)
     sources = [data[x["id"]] for x in tl["shots"]]
     has_hdr = any(x["transfer"] in delivery.CURVES for x in sources)
     tr = delivery.choose(p, tl["shots"], data, hdr)
@@ -833,10 +837,29 @@ def render(
             "audition": audition,
             "spec": spec,
             "warnings": notes,
+            "subtitles": subtitles,
         },
         ensure_ascii=False,
     ).replace("<", "\\u003c")
     page = Path(__file__).with_name("review.html").read_text(encoding="utf8")
+    if subtitles:
+        # Reuse the assembled proxy, without exporting the unprocessed production audio.
+        ff(
+            p,
+            "-i",
+            "picture.mov",
+            "-map",
+            "0:v:0",
+            "-c:v",
+            "copy",
+            "-an",
+            "-map_metadata",
+            "-1",
+            "-movflags",
+            "+faststart",
+            "placement.mp4",
+            cwd=folder,
+        )
     if stems:
         write(
             folder / "handoff.json",

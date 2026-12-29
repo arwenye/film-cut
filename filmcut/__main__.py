@@ -89,6 +89,11 @@ def main():
     cmd.add_argument("id")
     cmd.add_argument("file", type=Path)
     cmd.add_argument("--translation", action="store_true")
+    cmd = commands.add_parser("caption-sample", help="用例句试排字幕，不改本片")
+    cmd.add_argument("--config", type=Path, help="仅试用字幕样式与字号")
+    for role in captions.ROLES:
+        cmd.add_argument("--" + role, metavar="例句")
+    cmd.add_argument("--chinese-lyrics", metavar="例句", help="按中文原唱主行试排")
     commands.add_parser("beats", help="分析本地音乐的节拍、段落与和弦").add_argument(
         "id"
     )
@@ -165,6 +170,8 @@ def main():
         return music_preview(p, a.order, a.rest, arc=a.plan, ambience=a.ambience)
     if a.command == "import-lyrics":
         return captions.import_lyrics(p, a.id, a.file, a.translation)
+    if a.command == "caption-sample":
+        return captions.sample(p, a)
     if a.command == "beats":
         return music.analyze(p, a.id)
     if a.command == "check":
@@ -174,7 +181,7 @@ def main():
                     "--story 在选片时单独使用，混音和 HDR 请在排好镜头后检查"
                 )
             return check_story(p)
-        tl, data, duration, cues, _ = plan(p, a.mix)
+        tl, data, duration, cues, _ = plan(p, a.mix, check_fonts=a.mix)
         result = {"seconds": duration, "report": "edit/checks.md"}
         if a.hdr:
             result["hdr"] = delivery.CURVES[delivery.choose(p, tl["shots"], data, True)]

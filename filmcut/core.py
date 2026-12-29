@@ -66,7 +66,7 @@ def stamp():
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6]
 
 
-def run(p, args, cwd=None):
+def run(p, args, cwd=None, *, stderr=False):
     cmd = list(map(str, args))
     with (p / "logs/commands.jsonl").open("a", encoding="utf8") as log:
         log.write(
@@ -95,7 +95,7 @@ def run(p, args, cwd=None):
         not result.returncode,
         f"{cmd[0]} 失败，见 logs/commands.jsonl\n{result.stderr.strip().splitlines()[-1][:200] if result.stderr.strip() else result.returncode}",
     )
-    return result.stdout
+    return result.stderr if stderr else result.stdout
 
 
 def ff(p, *args, cwd=None, level="error"):
@@ -148,6 +148,8 @@ def init(p, idea, cfg=None):
 看完想留下的一个感受：待定
 哪个动作或声音能让人感到它？想保留什么、避免什么？
 不能公开的人、地点和声音：待核实
+这次先交什么、剪到哪里停？
+谁的声音带故事？需要哪些字幕和译文？
 本片的风格、节奏、声音与交付参数见 [工程配置](config.json)。
 本片独有的叙事线索与需要破例的地方：待定
 """,
@@ -265,10 +267,9 @@ def stage_inputs(p, stage, cfg, *, legacy=False):
                     else []
                 )
                 lyrics = [
-                    captions.song_path(p, key, translated)
+                    captions.song_path(p, key, role == "translation")
                     for key in keys
-                    for translated in (False, True)
-                    if mode == "bilingual" or translated == (mode == "translation")
+                    for role in captions.song_roles(cfg, key)
                 ]
             paths.extend(f.relative_to(p).as_posix() for f in lyrics if f.is_file())
     if legacy and MUSIC in paths and (p / LIBRARY).is_file():
@@ -395,6 +396,8 @@ def check_feedback(p, data, result, item):
         }
     probe_file = (p / item["file"]).with_name("probe.json")
     duration = float(read(probe_file)["format"]["duration"])
+    changes = {}
+    tracks = None
     for i, n in enumerate(data["notes"], 1):
         check(
             isinstance(n, dict)
@@ -408,7 +411,37 @@ def check_feedback(p, data, result, item):
             and (not n.get("withMusic") or item.get("audition")),
             f"第 {i} 条意见的配乐标记与样片不符",
         )
-    return {"count": count, "matches": True}
+        if "caption" in n:
+            move = n["caption"]
+            check(
+                result["stage"] == "screen"
+                and isinstance(move, dict)
+                and set(move) in ({"role", "shift"}, {"role", "shift", "direction"})
+                and move.get("direction", "horizontal") in captions.DIRECTIONS
+                and move["role"] in captions.ROLES
+                and move["role"] not in changes
+                and captions.valid_shift(move["shift"]),
+                f"第 {i} 条字幕位置或排版方向无效或重复",
+            )
+            if tracks is None:
+                tracks, _ = captions.tracks(
+                    p, config.project(p), read(p / MUSIC)["cues"], duration
+                )
+            role = move["role"]
+            visible = tracks[role] + (
+                tracks.get("lyrics_zh", []) if role == "lyrics" else []
+            )
+            check(
+                any(a <= n["at"] < b for a, b, _ in visible),
+                f"第 {i} 条位置意见对应的字幕不在画面中",
+            )
+            changes[role] = {"shift": move["shift"]}
+            if "direction" in move:
+                changes[role]["direction"] = move["direction"]
+    feedback = {"count": count, "matches": True}
+    if changes:
+        feedback["caption_styles"] = changes
+    return feedback
 
 
 def status(p, notes=None):
@@ -469,6 +502,10 @@ def status(p, notes=None):
         config.describe(cfg),
         "",
     ]
+    if now == "brief":
+        lines.append(
+            "先与导演对齐本片意图、边界与第一版范围。复述方案，等明确确认后再剪。"
+        )
     if "review" in result:
         lines.append(f"[打开当前版本 {result['version']}]({result['review']})")
     if notes and result["feedback"]["matches"] and feedback["notes"]:

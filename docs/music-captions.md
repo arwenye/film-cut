@@ -147,6 +147,44 @@ py -3.12 -m filmcut $P config --music-priority bgm_first --music-dir "E:\授权�
 
 有了素材 ID，按[配乐表格式](timeline.md)填写 edit/music.json 中的 cues。可选运行 `beats 曲目ID` 分析节拍。故事优先可先不填选段，配乐优先需要至少一个有效选段和使用依据。执行 check 后看 edit/music-review.md；故事优先在声画阶段用 check --mix 生成同一份报告。
 
+## 先看字幕字样
+
+> 这部片有韩文和高棉文的歌。先让我看两套原文和中文译文，选好再做。
+
+先看本片决定。**只谈片中会出现的几类字。** 例如“对白下方用黑体，旁白靠右像手记。外文原词放上面，中文歌词和译文用同一种笔迹。想先看看这两种搭配吗？”
+
+|跟导演怎么说|改哪里|位置和时间|
+|---|---|---|
+|对白|`dialogue`|默认底部，跟现场说话走|
+|旁白|`narration`|默认右侧，跟讲述走|
+|外文歌词|`lyrics`|主行。韩文和高棉文可分别指定字体|
+|中文歌词或译文|`translation`|中文原唱在主行，译文在第二行，共用字体、字号、颜色、粗斜体、描边和阴影|
+
+**先看后选。** 用同一句普通例句给 2–3 套实排图，每种文字都试到。用户已指定一套就只核对这一套。等选定再用 `config --config` 应用选中的局部配置，记在本片 project.md。只认本片的选择，不自动开歌词、不代替开剪确认。续剪和换歌沿用，缺字或实际排版异常时只重看受影响的一行。
+
+|可以试的方向|韩文原文|高棉文原文|中文译文|
+|---|---|---|---|
+|清楚的原文配一行手记|Noto Sans CJK KR|Noto Sans Khmer|霞鹜文楷 LXGW WenKai|
+|短句像手写的信|Nanum Pen|Freehand|霞鹜文楷 LXGW WenKai|
+|留白多的长镜头|Noto Serif CJK KR|Noto Serif Khmer|Noto Serif CJK SC|
+
+不接硬盘也能试。以下在已建的空工程运行，`$P` 为工程目录。按本片需要传入 `--dialogue`、`--narration`、`--lyrics`、`--translation` 中的一项或多项。用普通例句，命令行可能留在本机历史。换一套时可把[样式示例](../examples/caption-letters.json)复制到本片缓存，改字体名后再试。
+
+```powershell
+py -3.12 -m filmcut $P caption-sample --dialogue "那天的雨，一直下到天亮。"
+py -3.12 -m filmcut $P caption-sample --config examples/caption-letters.json --chinese-lyrics "正在下雨。"
+py -3.12 -m filmcut $P caption-sample --config examples/caption-letters.json --lyrics "비가 내리고 있어요." --translation "正在下雨。"
+py -3.12 -m filmcut $P caption-sample --config examples/caption-letters.json --lyrics "ភ្លៀងកំពុងធ្លាក់។" --translation "正在下雨。"
+```
+
+每次返回一张本地 PNG。只试 `caption_styles` 和 `subtitle_size`，不改配置、歌词或审批。例句按本片画幅同时展示，不模拟时间偏移。用真实文字前核对来源和使用权。
+
+**认曲目，不猜语言。** 导演指出哪几首是中文原唱，Codex 查本片曲目 ID，合并到 `caption_styles.lyrics.chinese_tracks`。例如 `{"caption_styles":{"lyrics":{"chinese_tracks":["A","C"]}}}`。列表一次替换，保留之前仍要用的 ID。开启歌词后，这些歌只读原词，放在主行，跟随主行的时间偏移和淡入淡出。其他歌沿用本片原文、译文或双语模式。中文原唱也想显示外文翻译时，用普通双语模式，不加入列表。
+
+**缺字时**　先试该语种的清晰字体，保留已选的中文译文。仍缺字时先停，给出受影响的例句和可用的替代方案。未经确认不删字、不关原文、不替换整套。试样、`check --mix`、声画版和 SDR 成片会检查本机 libass 报出的缺字或补字。高棉文需要 HarfBuzz 复杂排版，单独取消字距，核对上下元音和下标辅音。系统可能直接替换未安装的字体，日志未必能发现。请看实排，也要在片中复核断行、遮挡和译文。HDR 交付用独立文字轨，字形由播放器决定。
+
+**字体来源**　仓库不带字体。按需在渲染机安装同版本，核对字体家族名。核过的发行版包括 [Noto Sans CJK](https://github.com/notofonts/noto-cjk/blob/main/Sans/LICENSE)、[Noto Serif CJK](https://github.com/notofonts/noto-cjk/blob/main/Serif/LICENSE)、[霞鹜文楷](https://github.com/lxgw/LxgwWenKai/blob/main/OFL.txt)、[Nanum Pen](https://github.com/google/fonts/blob/main/ofl/nanumpenscript/OFL.txt)、[Freehand](https://github.com/google/fonts/blob/main/ofl/freehand/OFL.txt)、[Noto Sans Khmer](https://github.com/google/fonts/blob/main/ofl/notosanskhmer/OFL.txt)、[Noto Serif Khmer](https://github.com/google/fonts/blob/main/ofl/notoserifkhmer/OFL.txt)。这些版本按 [SIL OFL 1.1](https://openfontlicense.org/ofl-faq/) 可用于商业影片烧录字幕。转交字体文件要保留版权声明与许可全文。另行下载、改版或系统替代字体要单独核实。
+
 ## 四轨字幕的时间
 
 | 内容 | 样式名 | 工程输入 | 时间基准 |
@@ -156,7 +194,7 @@ py -3.12 -m filmcut $P config --music-priority bgm_first --music-dir "E:\授权�
 | 歌词 | lyrics | edit/lyrics/曲目ID.srt | 整首歌曲的源时间 |
 | 歌词译文 | translation | edit/lyrics/曲目ID.translation.srt | 整首歌曲的源时间 |
 
-先按声音来源把对白与旁白分轨，避免同一句重复显示。歌词按歌曲源秒存一份。假设从歌曲第 20 秒开始用，在成片第 8 秒进入，歌曲第 23 秒的词就会出现在成片第 11 秒。换入点或重复使用选段时自动换算，只显示落在选段内的部分。
+先按声音来源把对白与旁白分轨，避免同一句重复显示。[中文原唱](#先看字幕字样)也只放原文文件。歌词按歌曲源秒存一份。假设从歌曲第 20 秒开始用，在成片第 8 秒进入，歌曲第 23 秒的词就会出现在成片第 11 秒。换入点或重复使用选段时自动换算，只显示落在选段内的部分。
 
 只导入自己提供的 UTF-8 逐行 LRC 或标准 SRT 文件，不补写缺失的歌词。把示例里的 TRACK_ID 换成 music-list 中的 ID。只改指定轨，重剪后复核时间、人名和遮挡。
 
@@ -167,10 +205,10 @@ py -3.12 -m filmcut $P config --lyrics-mode bilingual --translation-language 简
 py -3.12 -m filmcut $P check --mix
 ```
 
-- lyrics_mode 可选 off（默认关闭）、original（原文）、translation（译文）、bilingual（原文和译文）。双语需要两份字幕逐条时间码一致。开启后无可见歌词会提示检查选段，纯音乐项目可设为 off。
+- lyrics_mode 可选 off（默认关闭）、original（原文）、translation（译文）、bilingual（原文和译文）。双语需要两份字幕逐条时间码一致。列入 chinese_tracks 的歌开启时仅显示原词。开启后无可见歌词会提示检查选段，纯音乐项目可设为 off。
 - translation_language 指导 Codex 翻译你提供的文字。没有现成译文时可说“请把我提供的原文逐条翻译成简体中文，保留时间码，先给我校对”。渲染器仅读取实际文件，切换目标语言后需更新译文。
 - LRC 以后一行起点为上一行终点，最后一行到曲尾。空时间行可提前结束字幕。支持同一行多个时间标签与 offset 毫秒标签。逐字卡拉 OK、同时间码的多行双语文件需先拆分。重新导入会把已有工程字幕备份在 history/。
-- 输出版本中保留有内容的独立 SRT 和合成 captions.ass。声画审片和最终导出烧录可见字幕，粗剪不烧录。
+- 输出版本中保留有内容的独立 SRT 和合成 captions.ass。声画审片和 SDR 成片烧录可见字幕，粗剪不烧录，HDR 交付独立文字轨。
 
 ## 四轨独立排版
 
@@ -180,7 +218,7 @@ py -3.12 -m filmcut $P check --mix
 {
   "caption_styles": {
     "dialogue": {"position": "下面正中", "color": "#FFFFFF"},
-    "narration": {"position": "右边", "font": "Noto Serif CJK SC", "size": 46, "italic": true},
+    "narration": {"position": "右边", "direction": "vertical", "font": "Noto Serif CJK SC", "size": 46},
     "lyrics": {"position": "顶部居中", "size": 52, "bold": true},
     "translation": {"position": "顶部居中", "margin_y": 16, "color": "#FFE5B4", "size": 40}
   }
@@ -190,13 +228,17 @@ py -3.12 -m filmcut $P check --mix
 | 字段 | 可选值与用途 |
 |---|---|
 | base | 共用设置。dialogue、narration、lyrics、translation 分别覆盖对应字段 |
-| position | 左上、顶部居中、右上、左边、正中、右边、左下、下面正中、右下。右边表示靠右对齐的横排文字 |
+| position | 左上、顶部居中、右上、左边、正中、右边、左下、下面正中、右下。只决定对齐位置 |
+| direction | 每类独立设置，省略时为 horizontal（横排）。vertical（竖排）从上往下读，长句向左换列。可在[审片页切换](workflow.md#在画面上拖动字幕)。不设在 base。声画版和 SDR 成片保留排版，SRT 和 HDR 文字轨由播放器排版 |
 | font、size | 本机字体名称和 16–120 的整数字号。size 为 null 时继承 subtitle_size。请核实中文字体实际安装和字幕字形 |
+| font_ko、font_km | 只在 lyrics 可选。分别覆盖韩文字母与音节、高棉文字，混排后恢复原样式。未指定时沿用本轨 font。默认 Noto Sans CJK SC 遇到高棉文改用 Noto Sans Khmer。译文单独设置，见[试样](#先看字幕字样) |
+| chinese_tracks | 只在 lyrics 可选。曲目 ID 数组，默认空。列出的歌曲只用主行原词，字形跟随 translation。清空传 `[]` |
 | color、outline_color | 字色和描边色，使用 #RRGGBB，例如 #FFE3B6 |
 | bold、italic | true 或 false，控制粗体、斜体 |
 | outline、shadow | 描边与阴影宽度，0–12，0 为关闭 |
 | margin_x、margin_y | 画幅宽高的百分比，0–45。水平边距对靠左或靠右的文字生效，垂直边距对顶部或底部文字生效 |
+| shift | [在画面上拖动](workflow.md#在画面上拖动字幕)得到的 [横移, 纵移]，按画幅宽、高的百分比计算，正值往右、往下。各轨可选，范围 −100 到 100，不设在 base。相对 position 与边距的原位置，换锚点时可用 [0, 0] 清除旧偏移 |
 | offset_ms | −3600000 到 3600000 的整数，正数延后，负数提前。歌词和译文分别调整，仍限制在所选歌曲片段内 |
 | fade_in_ms、fade_out_ms | 各 0–5000 毫秒，整数。设为 0 可关闭。短句会限制到该句时长的一半 |
 
-check --mix 在 edit/checks.md 提醒同一位置的字幕重叠和阅读时间不足。提示只检查时间与锚点，仍需在真实画面上确认遮脸、长句、字体回退和平台按钮遮挡。
+check --mix 在 edit/checks.md 提醒同一位置的字幕重叠和阅读时间不足。请在真实画面上确认遮脸、长句、字体回退和平台按钮遮挡。
