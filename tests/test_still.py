@@ -162,6 +162,19 @@ class Stills(unittest.TestCase):
         )
         self.assertEqual(decode(self.p / out["review"]), "R" * 24 + "B" * 36)
 
+    def test_photo_leaves_one_frame_at_50fps(self):
+        self.scene()
+        self.timeline["shots"][1]["still_frame"] = {
+            "at": 0.8,
+            "dur": 59 / 50,
+            "why": "回忆",
+            "id": self.ids["image"],
+        }
+        out = render.window(
+            self.p, self.p / "cache/photo", self.timeline, dict(self.cfg, fps=50), 0, 2
+        )
+        self.assertEqual(decode(self.p / out["review"]), "R" * 40 + "G" * 59 + "B")
+
     def test_photo_preview_commit_and_restore(self):
         self.scene()
         p = self.p

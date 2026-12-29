@@ -130,7 +130,7 @@ def paint(inputs, graph, stream, item, offset, fps, data, filters):
         graph.append(
             f"[{idx}:V:0]trim=end_frame=1,setpts=PTS-STARTPTS,"
             + ",".join(vf)
-            + f",tpad=stop_mode=clone:stop={b},settb=1/{fps},setpts=N[hold]"
+            + f",tpad=stop_mode=clone:stop={b},settb=1/{fps},setpts=N,fps={fps}[hold]"
         )
         replace = 0
     graph.append(
