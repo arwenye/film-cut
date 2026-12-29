@@ -326,9 +326,19 @@ def check_marks(p, path, data):
         and isinstance(marks.get("version"), str)
         and re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{6}", marks["version"])
         and isinstance(marks.get("selections"), list)
-        and marks["selections"],
-        "需要选片页导出的版本和保留标记",
+        and isinstance(marks.get("notes", []), list)
+        and (marks["selections"] or marks.get("notes")),
+        "需要选片页导出的版本和保留标记或镜头说明",
     )
+    notes = marks.get("notes", [])
+    for i, note in enumerate(notes, 1):
+        check(
+            isinstance(note, dict)
+            and isinstance(note.get("text"), str)
+            and note["text"].strip()
+            and len(note["text"]) <= 500,
+            f"第 {i} 条镜头说明需为 1–500 字的文字",
+        )
     base = p / "cache/scenes" / marks["version"]
     check((base / "scenes.json").is_file(), "未找到对应选片版本，请核对工程或重新选片")
     report = read(base / "scenes.json")
@@ -342,7 +352,8 @@ def check_marks(p, path, data):
         for rows in (report["scenes"], report["highlights"])
         for r in rows
     }
-    for i, mark in enumerate(marks["selections"], 1):
+    entries = marks["selections"] + notes
+    for i, mark in enumerate(entries, 1):
         check(
             isinstance(mark, dict) and isinstance(mark.get("id"), str),
             f"第 {i} 条标记缺少素材 ID",
@@ -367,10 +378,11 @@ def check_marks(p, path, data):
             in ranges,
             f"第 {i} 条标记不在该版选片范围内",
         )
-    for key in {mark["id"] for mark in marks["selections"]}:
+    for key in {mark["id"] for mark in entries}:
         verify_source(key, data[key])
     return {
         "matched": len(marks["selections"]),
+        **({"notes": len(notes)} if notes else {}),
         "review": (base / "index.html").relative_to(p).as_posix(),
     }
 

@@ -16,7 +16,7 @@ from . import (
     transition,
 )
 from .core import STAGES, configure, decision, init, state, status
-from .edit import plan, transcribe
+from .edit import check_story, plan, transcribe
 from .library import shortlist
 from .media import inspect_range, relink, scan
 from .music import analyze
@@ -64,7 +64,10 @@ def main():
     cmd.add_argument("file", type=Path)
     cmd.add_argument("--translation", action="store_true")
     commands.add_parser("beats", help="可选 librosa 测拍").add_argument("id")
-    cmd = commands.add_parser("check", help="检查镜头表，加 --mix 后也检查配乐字幕")
+    cmd = commands.add_parser("check", help="检查镜头表，或在选片时核对故事线索")
+    cmd.add_argument(
+        "--story", action="store_true", help="只核对构想和选片，不需要镜头表"
+    )
     cmd.add_argument("--mix", action="store_true")
     cmd.add_argument("--hdr", action="store_true", help="先检查 HDR 来源、曲线和编码器")
     cmd = commands.add_parser("transcribe", help="可选 Whisper 识别粗剪原声")
@@ -126,6 +129,12 @@ def main():
     if a.command == "beats":
         return analyze(p, a.id)
     if a.command == "check":
+        if a.story:
+            if a.mix or a.hdr:
+                raise ValueError(
+                    "--story 在选片时单独使用，混音和 HDR 请在排好镜头后检查"
+                )
+            return check_story(p)
         tl, data, duration, cues, _ = plan(p, a.mix)
         result = {"seconds": duration, "report": "edit/checks.md"}
         if a.hdr:
