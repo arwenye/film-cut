@@ -9,7 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from filmcut import grading, resolve
+from filmcut import grading, resolve, continuity
 from filmcut.core import current, decision, digest, ff, init, probe, read, state, write
 from filmcut.media import scan
 from filmcut.render import render
@@ -94,6 +94,38 @@ class Color(unittest.TestCase):
                 ]
             },
         )
+
+    def test_color_cut_check(self):
+        self.scene()
+        tl = read(self.timeline)
+        tl["shots"][1]["id"] = tl["shots"][0]["id"]
+        tl["shots"][2]["grade"] = {"brightness": 0.24}
+        write(self.timeline, tl)
+        before = state(self.p)
+        self.assertIn("--confirm-sdr", self.cli("check", fail=True))
+        r = self.cli("check", "--confirm-sdr")
+        self.assertEqual(r["flagged"], [2])
+        page = self.p / r["review"]
+        rows = read(page.with_name("checks.json"))
+        self.assertEqual(rows[1]["at"], 1.2)
+        self.assertIn("亮度", page.read_text(encoding="utf8"))
+        self.assertEqual(len(list(page.parent.glob("*.jpg"))), 4)
+        self.assertEqual(
+            self.cli("check", "--cuts", "1", "--confirm-sdr")["flagged"], []
+        )
+        self.assertEqual(read(self.timeline), tl)
+        self.assertEqual(before, state(self.p))
+
+    def test_extremes_and_chroma(self):
+        white, black, red, grey = [
+            continuity.stats(bytes(c) * 120)
+            for c in [(255, 255, 255), (0, 0, 0), (200, 55, 50), (128, 128, 128)]
+        ]
+        flags = " ".join(
+            continuity.compare(white, black) + continuity.compare(grey, red)
+        )
+        for t in ("暗部", "高光", "红偏", "饱和度"):
+            self.assertIn(t, flags)
 
     def test_source_timecode(self):
         self.assertEqual(resolve.timecode("01:00:00;00", Fraction(30000, 1001)), 107892)
