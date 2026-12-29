@@ -213,7 +213,10 @@ def duck(protect, amount):
     factors = []
     for a, b in protect:
         g = 10 ** (amount / 20)
-        factors.append(f"1-{1 - g}*clip(min((t-{a}+0.18)/0.18,({b}+0.35-t)/0.35),0,1)")
+        attack, release = music.ATTACK, music.RELEASE
+        factors.append(
+            f"1-{1 - g}*clip(min((t-{a}+{attack})/{attack},({b}+{release}-t)/{release}),0,1)"
+        )
     while len(factors) > 1:
         factors = [
             f"min({factors[i]},{factors[i + 1]})"
@@ -284,11 +287,7 @@ def mix(
             chain.append(f"afade=t=out:st={c['dur'] - c['fade_out']}:d={c['fade_out']}")
         chain.append(f"adelay={round(c['at'] * 48000)}S:all=1")
         if i > len(layers):
-            local = [
-                (a, b)
-                for a, b in protect
-                if b + 0.35 >= c["at"] and a - 0.18 <= c["at"] + c["dur"]
-            ]
+            local = music.duck_windows(protect, c)
             if local:
                 chain.append(duck(local, c["duck_db"]))
         if interval:

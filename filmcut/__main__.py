@@ -128,6 +128,13 @@ def main():
         "--hdr", action="store_true", help="沿用原片 PQ 或 HLG 的 10 位 HDR，仅 final"
     )
     revision.options(commands, cmd)
+    handoff = commands.add_parser(
+        "resolve", help="交给达芬奇精剪，保留原片和独立声画轨"
+    )
+    handoff.add_argument("--4k", dest="uhd", action="store_true", help="使用 4K 时间线")
+    handoff.add_argument(
+        "--sync", metavar="预览编号", help="加入本次同步预览中未选用的机位"
+    )
     sync.options(commands)
     scenes.options(commands)
     color.options(commands)
@@ -146,6 +153,10 @@ def main():
         return configure(p, config.resolve(a, p), a.dry_run)
     if a.command == "chatcut":
         return chatcut.execute(p, a)
+    if a.command == "resolve":
+        from .resolve_edit import deliver
+
+        return deliver(p, a.uhd, a.sync)
     if a.command == "motion":
         return motion_trial.execute(p, a)
     if a.command == "transition":

@@ -356,9 +356,13 @@ def ass_text(txt, style):
 
 
 def export(p, folder, total, cfg, cues):
+    events, _ = tracks(p, cfg, cues, total)
+    return write_tracks(folder, cfg, events)
+
+
+def write_tracks(folder, cfg, events):
     from .core import write
 
-    events, _ = tracks(p, cfg, cues, total)
     if not any(events.values()):
         return False
     plain = dict(events)

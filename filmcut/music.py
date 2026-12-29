@@ -19,6 +19,17 @@ __all__ = [
 ]
 
 
+ATTACK, RELEASE = 0.18, 0.35
+
+
+def duck_windows(protect, cue):
+    return [
+        (a, b)
+        for a, b in protect
+        if b + RELEASE >= cue["at"] and a - ATTACK <= cue["at"] + cue["dur"]
+    ]
+
+
 def compare(p, ids):
     check(len(ids) >= 2, "比较需要至少两个已登记的曲目 ID，单曲分析请用 beats")
     results = [analyze(p, key) for key in ids]
