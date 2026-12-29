@@ -1,6 +1,7 @@
 # Film Cut 变更记录
 
 [云端开发手册](https://chatgpt.com/space/page_d6b828a3a68c81919c10e75c5e000dac) 汇总功能、决策与使用方法。合并状态以各条记录链接的 GitHub 页面为准。
+> **开发流程 · 2026-12-30 · [PR #21](https://github.com/arwenye/film-cut/pull/21)**　省去反复提醒。Codex 每轮修改后按[迭代约定](roadmap.md#每次迭代)自动开 PR，同一需求继续更新原 PR。核对分支、提交和 PR 链接。剪片工程留在本地，合并仍需明确指示。
 
 ## 2026-12-30 · [PR #20](https://github.com/arwenye/film-cut/pull/20) · 在故事需要时插入照片或定格
 
