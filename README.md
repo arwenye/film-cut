@@ -37,6 +37,7 @@ python3.12 -m filmcut projects/demo scenes --limit 6
 |想解决的问题|可以直接说|操作说明|
 |---|---|---|
 |定风格、片长、画幅|换成散文电影，保留歌单和字幕，先给我看改动|[18 项配置](docs/config.md#全部配置项)|
+|看剪得好不好|我想拍出等人的感觉。先看片，再告诉我哪个停顿值得留、哪里开始拖。先别改|[本片方向](docs/director.md#本片审美方向) · [审美复核](docs/director.md#审美复核)|
 |找素材|找回上次标过的雨中车窗，再看看没注意到的安静镜头|[分镜和看片记录](docs/scenes.md) · [硬盘重连](docs/workflow.md#盘点与重连)|
 |理故事|对照构想，告诉我哪些拍到了，哪些还没看完|[线索核对](docs/director.md#接上硬盘之后) · [镜头表](docs/timeline.md)|
 |切机位|用录音笔做主声，给我看开门时两台相机的画面|[同步选片](docs/sync-revision.md#同步选片)|
