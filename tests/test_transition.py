@@ -206,6 +206,24 @@ class Transitions(unittest.TestCase):
         self.cli("restore", r["trial"])
         self.assertEqual(read(self.tl), tl)
 
+    def test_find_nonadjacent_shots_and_skip_repeat(self):
+        shots = self.scene()
+        shots[0]["in"] = 0
+        shots[2]["id"] = shots[0]["id"]
+        shots.append(shots[0].copy())
+        write(self.tl, {"shots": shots})
+        before = state(self.p)
+        result = self.cli("find", "--from", "1")
+        self.assertEqual(result["pairs"], [[1, 3], [1, 2]])
+        folder = (self.p / result["review"]).parent
+        pair = read(folder / "pairs.json")[0]
+        self.assertEqual(pair["cut"], 1)
+        self.assertEqual(len(frames(folder / pair["file"])), 50)
+        self.assertEqual(state(self.p), before)
+        self.assertEqual(shots, read(self.tl)["shots"])
+        self.assertIn("选片页", self.cli("find", "--scenes", "../x", fail=True))
+        self.assertIn("候选", self.cli("find", "--pool", "1", "5", fail=True))
+
     def test_direction_and_ambiguous_reference(self):
         # Alternating stripes distinguish a moving picture from a stationary wipe.
         a = bytes(20 + ((x // 8) % 2) * 55 for x in range(256) for _ in range(3))

@@ -331,12 +331,21 @@ def preview(p, cache, pick, src, fps):
     return "../" + cache.name + "/" + dst.name
 
 
+def report_path(p, version):
+    check(
+        isinstance(version, str) and re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{6}", version),
+        "请提供选片页的版本编号",
+    )
+    path = p / "cache/scenes" / version / "scenes.json"
+    check(path.is_file(), "未找到对应选片版本，请核对工程或重新选片")
+    return path
+
+
 def check_marks(p, path, data, *, save=False):
     marks = read(path.expanduser())
     check(
         isinstance(marks, dict)
         and isinstance(marks.get("version"), str)
-        and re.fullmatch(r"\d{8}T\d{6}Z-[a-f0-9]{6}", marks["version"])
         and isinstance(marks.get("selections"), list)
         and isinstance(marks.get("notes", []), list)
         and isinstance(marks.get("removed", []), list)
@@ -352,9 +361,8 @@ def check_marks(p, path, data, *, save=False):
             and len(note["text"]) <= 500,
             f"第 {i} 条镜头说明需为 1–500 字的文字",
         )
-    base = p / "cache/scenes" / marks["version"]
-    check((base / "scenes.json").is_file(), "未找到对应选片版本，请核对工程或重新选片")
-    report = read(base / "scenes.json")
+    source = report_path(p, marks["version"])
+    report = read(source)
     previous = {scene_notes.span(r): r for r in report.get("saved", [])}
     ranges = {
         (r["scene"], scene_notes.span(r))
@@ -404,7 +412,7 @@ def check_marks(p, path, data, *, save=False):
         **({"removed": len(removed)} if removed else {}),
         "matched": len(marks["selections"]),
         **({"notes": len(notes)} if notes else {}),
-        "review": (base / "index.html").relative_to(p).as_posix(),
+        "review": source.with_name("index.html").relative_to(p).as_posix(),
     }
 
 

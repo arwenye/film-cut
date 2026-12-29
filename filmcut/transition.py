@@ -5,7 +5,7 @@ import json
 from itertools import pairwise
 from pathlib import Path
 
-from . import config, delivery, joins
+from . import config, delivery, joins, pairs
 from .core import check, ff, probe, read, stamp, write
 from .edit import plan
 from .media import VIDEO
@@ -19,6 +19,10 @@ def options(commands):
         "transition", help="参考拆解、接点试听和个人转场库"
     ).add_subparsers(dest="action", required=True)
     sub.add_parser("list", help="查看内置方式和个人配方")
+    find = sub.add_parser("find", help="在剪辑单或分镜候选里试接两镜")
+    find.add_argument("--scenes", help="选片页版本编号，按推荐片段顺序")
+    find.add_argument("--pool", type=int, nargs="+", help="挑选一组镜号，最多 24 镜")
+    find.add_argument("--from", dest="anchor", type=int, help="指定第一镜")
     study = sub.add_parser("study", help="拆解一小段本地参考视频")
     study.add_argument("reference", type=Path)
     study.add_argument("--start", type=float, required=True)
@@ -230,31 +234,7 @@ def excerpt(p, folder, tl, cfg, after, name, window):
             following,
         )
         parts.append(path)
-    write(folder / "list.txt", "".join(f"file '{s.name}'\n" for s in parts))
-    ff(
-        p,
-        "-f",
-        "concat",
-        "-safe",
-        "1",
-        "-i",
-        "list.txt",
-        "-c:v",
-        "copy",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-movflags",
-        "+faststart",
-        name + ".mp4",
-        cwd=folder,
-    )
-    video = probe(p, folder / (name + ".mp4"))["streams"][0]
-    check(
-        int(video.get("nb_frames", 0)) == round((left["dur"] + right["dur"]) * fps),
-        "预览帧数不一致",
-    )
+    pairs.stitch(p, folder, parts, name, round((left["dur"] + right["dur"]) * fps))
     for path in parts:
         path.unlink()
     (folder / "list.txt").unlink()
@@ -425,6 +405,8 @@ def transition(p, a):
         return {"saved": name, "recipe": value}
     folder = p / "cache/transition" / stamp()
     folder.mkdir(parents=True)
+    if a.action == "find":
+        return pairs.find(p, folder, a)
     if a.action == "study":
         return study(p, a, folder)
     return preview(p, folder, a, library)
