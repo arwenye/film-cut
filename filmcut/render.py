@@ -2,7 +2,6 @@
 
 import json
 from copy import deepcopy
-from itertools import accumulate
 from pathlib import Path
 
 from . import (
@@ -461,7 +460,7 @@ def music_preview(p, order=None, rests=None, *, arc=None, ambience=None):
         validate_layer(data, c, d)
         num(c.get("duck_db", cfg["duck_db"]), -60, 0)
     if arc is not None:
-        cuts = list(accumulate(shot["dur"] for shot in tl["shots"]))
+        cuts = shot_edges(tl["shots"], tl["fps"])
         music.music_notes(
             p, data, d, cuts[:-1], protect, tl, trial=(options, folder, points)
         )
@@ -737,7 +736,8 @@ def render(
         return result
 
     snapshot = inputs()
-    tl, data, d, cues, protect = plan(p, finish, cfg)
+    review = {}
+    tl, data, d, cues, protect = plan(p, finish, cfg, review=review)
     subtitles = []
     if finish and not hdr:
         events, _ = captions.tracks(p, cfg, cues, d)
@@ -831,6 +831,7 @@ def render(
             ],
             "version": folder.name,
             "fps": fps,
+            **review,
             "summary": config.describe(cfg),
             "intent": {k: cfg[k] for k in config.TEXT if k in cfg},
             "audition": audition,

@@ -2,10 +2,11 @@
 
 from itertools import pairwise
 
+from . import rhythm
 from .core import check, read, write
 from .music_analysis import analyze, dynamics
 from .music_harmony import chord_at
-from .music_scoring import arrange, breaks, profile_for, voices, withdraw
+from .music_scoring import arrange, breaks, profile_for, speech_ranges, voices, withdraw
 from .music_transition import assess, conflicts, grid, transition
 
 __all__ = [
@@ -197,7 +198,12 @@ def suggest(p, c, cues, source, protect, info):
     return candidate, notes
 
 
-def music_notes(p, data, total, cuts, protect, tl=None, *, trial=None):
+def music_notes(
+    p, data, total, cuts, protect, tl=None, *, trial=None, moments=None, speech=None
+):
+    fps = (tl or {}).get("fps")
+    if speech is None:
+        speech = speech_ranges(p, total, protect)
     if trial is None:
         cues = read(p / "edit/music.json")["cues"]
         folder = p / "edit"
@@ -244,22 +250,44 @@ def music_notes(p, data, total, cuts, protect, tl=None, *, trial=None):
             if y > x:
                 risk = (
                     "与保护声冲突，换段或撤歌"
-                    if conflicts(x, y, protect)
+                    if conflicts(x, y, speech)
                     else "核对歌词含义与动作"
                 )
                 lines.append(f"- 歌声 {x:.3f}–{y:.3f} s，{risk}。")
-        _, advice = suggest(p, c, cues, data[c["id"]], protect, info)
+        _, advice = suggest(p, c, cues, data[c["id"]], speech, info)
         lines.extend("- " + line for line in advice)
-        for t in cuts:
+        if fps:
+            for point in rhythm.music(c, info, cuts, beats, fps, speech):
+                lines.append(f"- {point['at']:.3f} 秒 · {point['note']}")
+                if moments is not None:
+                    moments.append(point)
+        for n, t in enumerate(cuts, 1):
             if not a < t < b or not beats:
                 continue
             beat = min((a + v - start for v in beats), key=lambda v: abs(v - t))
-            if conflicts(min(t, beat) - 0.04, max(t, beat) + 0.04, protect):
+            if conflicts(min(t, beat) - 0.04, max(t, beat) + 0.04, speech):
                 msg = "保护对白或互动，保留切点"
-            elif abs(t - beat) > 0.12:
+            elif abs(t - beat) > 0.12 + 1e-9:
                 msg = "距离超过 120 ms，保留切点"
             else:
                 msg = f"候选偏移 {(beat - t) * 1000:+.0f} ms，检查帧边界及两侧动作"
+                if fps:
+                    shift = round(beat * fps) - round(t * fps)
+                    if not shift:
+                        msg = "已落在拍点帧，也可让镜内动作应拍"
+                    elif any(
+                        other is not c
+                        and other["at"] <= max(t, beat)
+                        and other["at"] + other["dur"] >= min(t, beat)
+                        for other in cues
+                    ):
+                        msg = "交叠处先选听哪一首，不跟两条拍线挪刀"
+                    elif tl.get("shots") and not rhythm.room(
+                        *tl["shots"][n - 1 : n + 1], data, shift / fps
+                    ):
+                        msg = "镜头或主声余量不足，保留切点"
+                    else:
+                        msg += f"。动作合适再试第 {n} 刀 {shift:+d} 帧"
             lines.append(f"- {t:.3f} s → {beat:.3f} s，{msg}。")
         for prev in cues[:i]:
             lo, hi = max(a, prev["at"]), min(b, prev["at"] + prev["dur"])
@@ -275,9 +303,7 @@ def music_notes(p, data, total, cuts, protect, tl=None, *, trial=None):
                 lines.append(f"- {b['at']:.3f} 秒 · " + assess(a, b, *profiles)[2])
                 if "vocals" not in a or "vocals" not in b:
                     lines.append("- 歌声未标全，先核对交界处。")
-        lines.extend(
-            "- " + note for _, _, note in breaks(p, cues, tl or {}, total, protect)
-        )
+        lines.extend("- " + note for _, _, note in breaks(cues, tl or {}, speech))
     write(folder / "music-review.md", "\n".join(lines) + "\n")
     return cues
 
@@ -328,6 +354,7 @@ def audition(p, cues, data, tl, total, protect, locked=False, order=None, rests=
         return plan, points
 
     info = {c["id"]: profile_for(p, c, data[c["id"]]) for c in plan}
+    speech = speech_ranges(p, total, protect)
     timeline = sorted(plan, key=lambda c: c["at"])
     for a, b in pairwise(timeline):
         if a["id"] == b["id"]:
@@ -348,7 +375,7 @@ def audition(p, cues, data, tl, total, protect, locked=False, order=None, rests=
             info[b["id"]],
             data[b["id"]]["duration"],
             tl.get("layers", []),
-            protect,
+            speech,
             locked
             or any(
                 c["id"] == b["id"] and abs(c["at"] - t - b["dur"]) < 1e-6 for c in plan
@@ -359,7 +386,7 @@ def audition(p, cues, data, tl, total, protect, locked=False, order=None, rests=
         point("换歌", [t], [b["at"]], [note])
     options = []
     for i, c in enumerate(plan):
-        candidate, notes = suggest(p, c, plan, data[c["id"]], protect, info[c["id"]])
+        candidate, notes = suggest(p, c, plan, data[c["id"]], speech, info[c["id"]])
         options.append(candidate)
         point(f"第 {i + 1} 段", span(cues[i]), span(candidate), notes)
         old = cues[i]
@@ -378,6 +405,6 @@ def audition(p, cues, data, tl, total, protect, locked=False, order=None, rests=
                 label += " · 仅当前"
             jumps.append([current, proposed, label])
         points[-1]["form"] = jumps
-    for a, b, note in breaks(p, cues, tl, total, protect):
+    for a, b, note in breaks(cues, tl, speech):
         point("对比原声", [a, b], [a, b], [note])
     return options, points
