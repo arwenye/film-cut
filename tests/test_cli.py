@@ -161,6 +161,83 @@ class Cli(unittest.TestCase):
         self.cli("scenes", "--threshold", "nan", fail=True)
         self.cli("scenes", "--limit", "0", fail=True)
 
+    def test_saved_ranges_survive_new_boundaries_and_offline_search(self):
+        p = self.p
+        src = p / "raw/Rain.mp4"
+        ff(
+            p,
+            "-f",
+            "lavfi",
+            "-i",
+            "color=0x444444:s=160x90:d=4:r=25,drawbox=color=0x666666:t=fill:enable='gte(n,50)'",
+            src,
+        )
+        self.cli("scan", "--fast")
+        inputs = [
+            p / f
+            for f in (
+                "state.json",
+                "edit/catalog.json",
+                "edit/selects.md",
+                "edit/timeline.json",
+            )
+        ]
+        before = [f.read_bytes() for f in inputs]
+        key = next(iter(read(p / "edit/catalog.json")))
+
+        def page(threshold):
+            summary = self.cli(
+                "scenes", key, "--threshold", str(threshold), "--limit", "1"
+            )
+            return read((p / summary["review"]).with_name("scenes.json"))
+
+        old = page(50)
+        self.assertEqual(len(old["scenes"]), 1)
+        mark = {**old["scenes"][0], "sample": old["sources"][key]["sample"]}
+        file = p / "marks.json"
+        write(
+            file,
+            {
+                "version": old["version"],
+                "selections": [mark],
+                "notes": [{**mark, "text": "导演补充 · 等车"}],
+            },
+        )
+        self.cli("scenes", "--marks", file)
+        self.assertFalse((p / "edit/scene-notes.json").exists())
+        for n in (1, 0):
+            self.assertEqual(self.cli("scenes", "--marks", file, "--save")["saved"], n)
+        self.cli("scenes", key, "--describe", "0", "4", "车窗 </script> 雨声")
+        self.cli(
+            "scenes",
+            key,
+            "--describe",
+            "0",
+            "3",
+            "车窗",
+            "--describe",
+            "3",
+            "6",
+            "无效",
+            fail=True,
+        )
+        self.cli("scenes", "--save", fail=True)
+        new = page(22)
+        self.assertEqual(len(new["scenes"]), 2)
+        (r,) = new["saved"]
+        self.assertEqual((r["in"], r["out"], r["kept"]), (0, 4, True))
+        self.assertIn("等车", r["text"])
+        self.assertIn("雨声", r["description"])
+        self.assertEqual(self.cli("scenes", "--find", "车窗")["total"], 1)
+        self.assertEqual([f.read_bytes() for f in inputs], before)
+        offline = src.with_suffix(".offline")
+        src.rename(offline)
+        (clip,) = self.cli("scenes", "--find", "rain 等车 雨声")["clips"]
+        self.assertTrue(clip["offline"])
+        offline.rename(src)
+        src.write_bytes(b"new")
+        self.assertEqual(self.cli("scenes", "--find", "车窗")["total"], 0)
+
     def test_commands_and_review(self):
         p = self.p
         self.assertEqual(self.cli("status")["stage"], "brief")
