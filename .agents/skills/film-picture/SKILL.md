@@ -1,6 +1,6 @@
 ---
 name: film-picture
-description: 多机位同步与选片、接镜与转场、局部预览与精剪、调色与 Resolve 画面交接、封面或动态包装。
+description: 多机位同步与选片、顺接或反差硬切、转场、局部预览与精剪、查跳色、调色与 Resolve 交接、封面或动态包装。
 ---
 
 [对齐机位](../../../docs/sync-revision.md#让几个机位共用一条现场声) · [同步选片](../../../docs/sync-revision.md#同步选片) · [局部声画](../../../docs/transitions.md#完整声画预览)

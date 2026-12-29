@@ -154,7 +154,8 @@ def init(p, idea, cfg=None):
     )
     write(
         p / "project.md",
-        "# 导演工作笔记\n\n记录决定、待核实的事实、下一次从哪里接上。审核记录见 history/。\n",
+        "# 导演工作笔记\n\n记录本片决定、待核事项和下次起点。审核记录见 history/。\n"
+        "确认的偏好写清具体做法、适用风格和段落，标上版本与时间码。\n",
     )
     write(
         p / "edit/selects.md",
@@ -363,13 +364,17 @@ def shot_edges(shots, fps):
 def feedback_positions(shots, fps, notes, stage):
     # The page exports milliseconds. Resolve a cut by the same displayed clock.
     edges = [round(t, 3) for t in shot_edges(shots, fps)]
-    rows = ["|批注|成片秒|版本|镜号|镜头起止秒|", "|---|---|---|---|---|"]
+    rows = [
+        "|批注|成片秒|版本|镜号|镜头起止秒|前后连看秒|",
+        "|---|---|---|---|---|---|",
+    ]
     for number, note in enumerate(notes, 1):
         at = note["at"]
         i = min(bisect_right(edges, at), len(shots))
         label = "配乐试听" if note.get("withMusic") else TITLES.get(stage, "成片")
         rows.append(
             f"|{number}|{at:.3f}|{label}|{i}|{edges[i - 1]:.3f}–{edges[i]:.3f}|"
+            f"{edges[max(0, i - 2)]:.3f}–{edges[min(len(shots), i + 1)]:.3f}|"
         )
     return "\n".join(rows)
 

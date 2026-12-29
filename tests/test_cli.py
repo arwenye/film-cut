@@ -267,12 +267,20 @@ class Cli(unittest.TestCase):
         self.assertEqual(
             table.splitlines()[2:],
             [
-                "|1|1.000|无配乐粗剪|2|0.133–1.000|",
-                "|2|0.132|无配乐粗剪|1|0.000–0.133|",
-                "|3|0.133|配乐试听|2|0.133–1.000|",
-                "|4|0.000|无配乐粗剪|1|0.000–0.133|",
+                "|1|1.000|无配乐粗剪|2|0.133–1.000|0.000–1.000|",
+                "|2|0.132|无配乐粗剪|1|0.000–0.133|0.000–1.000|",
+                "|3|0.133|配乐试听|2|0.133–1.000|0.000–1.000|",
+                "|4|0.000|无配乐粗剪|1|0.000–0.133|0.000–1.000|",
             ],
         )
+
+    def test_feedback_context_includes_only_immediate_neighbours(self):
+        shots = [{"dur": d} for d in (1, 2, 3, 4, 5)]
+        notes = [{"at": t} for t in (0, 3, 15)]
+        table = feedback_positions(shots, 25, notes, "screen")
+        self.assertIn("|1|0.000–1.000|0.000–3.000|", table)
+        self.assertIn("|3|3.000–6.000|1.000–10.000|", table)
+        self.assertIn("|5|10.000–15.000|6.000–15.000|", table)
 
     def test_commands_and_review(self):
         p = self.p
@@ -347,7 +355,10 @@ class frames_to_time:
         )
         self.assertEqual(before, read(p / "state.json"))
         report = p / "status.md"
-        self.assertIn("|1|0.200|无配乐粗剪|1|", report.read_text(encoding="utf8"))
+        self.assertIn(
+            "|1|0.200|无配乐粗剪|1|0.000–1.000|0.000–1.000|",
+            report.read_text(encoding="utf8"),
+        )
         self.assertNotIn("私人看片笔记", report.read_text(encoding="utf8"))
         write(notes, {"version": current["version"], "notes": []})
         self.assertEqual(

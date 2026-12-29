@@ -22,7 +22,8 @@ li button:first-child{color:var(--accent)}li button:hover{text-decoration:underl
 #pending{flex:1;min-width:115px}#pending[data-unsaved]{color:var(--accent)}#export{margin:14px 0 4px}
 #rail{display:flex;gap:2px;margin:14px 0 0}#rail button{min-width:0;padding:0;height:14px;border-radius:1px;background:#50585a}
 #rail button.on{background:var(--accent)}#list{max-height:52vh;overflow:auto;margin-top:10px}
-#list button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--rule);border-radius:0;padding:12px;overflow-wrap:anywhere}
+#list button:not([hidden]){display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--rule);border-radius:0;padding:12px;overflow-wrap:anywhere}
+#find{margin-top:8px}
 #list button.on{background:#312c27;box-shadow:inset 3px 0 var(--accent)}#list button:hover{background:#252c2c}
 #intent{padding:12px 14px;background:var(--panel);border-radius:6px;margin:0 0 18px;overflow-wrap:anywhere}
 #intent summary{color:var(--accent);font-size:14px}#intent div{margin:6px 0}#intent small{margin-right:10px}
@@ -52,17 +53,18 @@ main:has(#meta[open]) .source{display:block}
 </section>
 <aside id="compare">
 <details id="intent" open><summary>本版创作方向</summary></details>
-<div class="line"><h2>为什么这样剪</h2><small id="count"></small></div><div id="list"></div>
+<div class="line"><h2>为什么这样剪</h2><small id="count" role="status"></small></div>
+<input id="find" type="search" aria-label="搜索剪辑理由" placeholder="搜剪辑理由，回看同一细节">
+<div id="list"></div>
 </aside></div>
 </main>
 <script>
 const {shots,version,summary,intent,audition,spec,warnings}=__PAYLOAD__;
-const $=s=>document.querySelector(s), video=$('video'), input=$('input'), notes=[];
+const $=s=>document.querySelector(s), video=$('video'), input=$('form input'), notes=[];
 $('#version').textContent=version+'　'+summary;
 $('#stage').textContent=version.endsWith('-rough')?'原声粗剪':version.endsWith('-screen')?'声画审片':'成片 · 待通看';
 $('#format').textContent=[spec,...warnings].join('　');
 video.onerror=()=>$('#format').textContent+='　浏览器无法播放时请用兼容播放器打开同目录 film.mp4。';
-$('#count').textContent=shots.length+' 个镜头';
 for(const [key,name] of Object.entries({style:'风格',pacing:'节奏',color:'色彩',narration:'旁白',music:'配乐',transitions:'转场'})){
  if(!intent[key])continue;
  const row=document.createElement('div'), label=document.createElement('small');
@@ -104,8 +106,22 @@ const buttons=shots.map((s,i)=>{
  row.append(heading,document.createElement('br'),s.why,source);
  return [bar,row];
 });
+const find=$('#find');
+find.hidden=shots.length<2;
+find.oninput=()=>{
+ const query=find.value.trim().toLowerCase();
+ let count=0;
+ buttons.forEach(([,row],i)=>{
+   row.hidden=!shots[i].why.toLowerCase().includes(query);
+   if(!row.hidden)count++;
+ });
+ $('#count').textContent=query?(count?'匹配 '+count+' 镜':'理由中未找到'):shots.length+' 个镜头';
+ $('#list').scrollTop=0;
+ if(!query)followCut();
+};
+find.oninput();
 function followCut(){
- const list=$('#list'), row=$('#list .on');
+ const list=$('#list'), row=$('#list .on:not([hidden])');
  if(!row)return;
  const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
  if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y;

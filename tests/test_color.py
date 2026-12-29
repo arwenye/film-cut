@@ -108,7 +108,11 @@ class Color(unittest.TestCase):
         page = self.p / r["review"]
         rows = read(page.with_name("checks.json"))
         self.assertEqual(rows[1]["at"], 1.2)
-        self.assertIn("亮度", page.read_text(encoding="utf8"))
+        html = page.read_text(encoding="utf8")
+        self.assertIn("亮度", html)
+        self.assertLess(html.index("id='cut-1'"), html.index("id='cut-2'"))
+        self.assertIn('href="#cut-2"', html)
+        self.assertNotIn('href="#cut-1"', html)
         self.assertEqual(len(list(page.parent.glob("*.jpg"))), 4)
         self.assertEqual(
             self.cli("check", "--cuts", "1", "--confirm-sdr")["flagged"], []

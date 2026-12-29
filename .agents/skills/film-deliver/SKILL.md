@@ -1,6 +1,6 @@
 ---
 name: film-deliver
-description: 审视粗剪和成片的节奏与审美、核对批注、保护返修范围、渲染交付、声音分轨或 ChatCut 交接。
+description: 评价参考片、复核粗剪和成片的审美、核对批注、保护返修范围、渲染交付、声音分轨或 ChatCut 交接。
 ---
 
 [审片与导出](../../../docs/workflow.md#每次只做一阶段) · [审美复核](../../../docs/director.md#审美复核) · [核对批注](../../../docs/workflow.md#续剪与意见核对) · [局部返修](../../../docs/sync-revision.md#只改一处保护其余内容)
