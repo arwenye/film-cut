@@ -20,7 +20,7 @@ from .edit import plan, transcribe
 from .library import shortlist
 from .media import inspect_range, relink, scan
 from .music import analyze
-from .render import render
+from .render import music_preview, render
 
 
 class Parser(argparse.ArgumentParser):
@@ -57,6 +57,7 @@ def main():
     for field in ("start", "end", "step"):
         cmd.add_argument(field, type=float)
     commands.add_parser("music-list", help="整理配置中的本地候选音乐和未匹配歌名")
+    commands.add_parser("music-preview", help="用已审原声粗剪对比当前音乐和建议进出点")
     cmd = commands.add_parser(
         "import-lyrics", help="导入本地逐行 LRC 或 SRT，按歌曲时间保存"
     )
@@ -76,6 +77,9 @@ def main():
         cmd.add_argument("--note", required=True)
     cmd = commands.add_parser("render", help="渲染对应版本")
     cmd.add_argument("stage", choices=("rough", "screen", "final"))
+    cmd.add_argument(
+        "--stems", action="store_true", help="声画版或成片另留画面、主声和独立音轨"
+    )
     cmd.add_argument(
         "--4k", dest="uhd", action="store_true", help="按工程画幅导出 4K 档，仅 final"
     )
@@ -121,6 +125,8 @@ def main():
         return inspect_range(p, a.id, a.start, a.end, a.step)
     if a.command == "music-list":
         return shortlist(p)
+    if a.command == "music-preview":
+        return music_preview(p)
     if a.command == "import-lyrics":
         return captions.import_lyrics(p, a.id, a.file, a.translation)
     if a.command == "beats":
@@ -143,6 +149,7 @@ def main():
             a.stage,
             uhd=a.uhd,
             hdr=a.hdr,
+            stems=a.stems,
             against=a.against,
             allow=a.allow or [],
             lock=a.lock or [],

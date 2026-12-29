@@ -20,7 +20,7 @@ def region(data, item, kind):
     return r
 
 
-def plan(p, finish=False, cfg=None, *, trial=None):
+def plan(p, finish=False, cfg=None, *, trial=None, music_only=False):
     cfg = config.project(p) if cfg is None else cfg
     data = catalog(p)
     tl = read(p / "edit/timeline.json") if trial is None else trial
@@ -124,7 +124,7 @@ def plan(p, finish=False, cfg=None, *, trial=None):
         return tl, data, total, [], protect
     cues = []
     music_first = cfg.get("music_priority") == "bgm_first"
-    if music_first or finish:
+    if music_first or finish or music_only:
         proposed = read(p / "edit/music.json")["cues"]
         check(
             not music_first or proposed,
