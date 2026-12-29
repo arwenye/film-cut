@@ -243,9 +243,42 @@ class ConfigTests(unittest.TestCase):
                     )
                 self.assertEqual(state(p), before)
                 self.assertEqual(config.project(p), cfg)
+                for changes in [
+                    {"font": "LXGW WenKai", "size": 16, "color": "#efBC01"},
+                    {"shift": [0, 1], "size": 120, "direction": "vertical"},
+                    {"color": "#000000"},
+                ]:
+                    caption = {"role": "dialogue", **changes}
+                    write(
+                        path,
+                        {
+                            "version": folder.name,
+                            "notes": [{**note, "caption": caption}],
+                        },
+                    )
+                    self.assertEqual(
+                        status(p, path)["feedback"]["caption_styles"],
+                        {"dialogue": changes},
+                    )
+                self.assertEqual(state(p), before)
+                self.assertEqual(config.project(p), cfg)
                 write(path, {"version": "older", "notes": [note]})
                 self.assertNotIn("caption_styles", status(p, path)["feedback"])
                 for rows in (
+                    *[
+                        [{**note, "caption": {"role": "dialogue", **invalid}}]
+                        for invalid in (
+                            {},
+                            {"font": "x\n[Events]"},
+                            {"size": None},
+                            {"size": 121},
+                            {"size": True},
+                            {"color": "#AAA"},
+                            {"font_ko": "A"},
+                            {"color": "#12345Z"},
+                            {"offset_ms": 1},
+                        )
+                    ],
                     [{**note, "caption": {**edited, "direction": "rotate"}}],
                     [note, note],
                     [{**note, "at": 0}],
@@ -292,14 +325,51 @@ class ConfigTests(unittest.TestCase):
         self.assertNotEqual(layers[1]["alternate"], layers[1]["png"])
         self.assertEqual(layers[0]["shift"], [2, -10])
         self.assertEqual(layers[-1]["shift"], [0, 0])
+        self.assertEqual(layers[0]["size"], cfg["subtitle_size"])
+        self.assertEqual(layers[0]["color"], captions.BASE["color"])
+        self.assertNotIn("text", layers[0])
+        self.assertEqual(
+            [o["patch"] for o in layers[0]["options"]],
+            [o["patch"] for o in layers[1]["options"]],
+        )
+        for choice in layers[1]["options"]:
+            self.assertTrue(choice["alternate"] and choice["png"])
         captions.write_ass(p, cfg, events)
         ass = (p / "captions.ass").read_text(encoding="utf8")
         self.assertEqual(ass.count(r"\pos(998.40,892.00)"), 2)
+        self.assertIn(captions.ass_color(captions.BASE["color"]), ass)
         for shift in ([0, 101], [1], ["1", 2], True):
             with self.assertRaises(ValueError):
                 captions.styles(
                     config.merge(cfg, {"caption_styles": {"lyrics": {"shift": shift}}})
                 )
+
+    def test_review_font_choices_guard_scripts_and_substitution(self):
+        layout = captions.styles(config.template())
+        faces = list(captions.review_faces("lyrics", layout["lyrics"], "한글. ភ្នំ!"))
+        self.assertEqual(
+            faces[0], {"font_km": "Noto Sans Khmer", "font_ko": "Noto Sans CJK SC"}
+        )
+        self.assertIn({"font_km": "Freehand", "font_ko": "Nanum Pen"}, faces)
+        log = "fontselect: (LXGW WenKai, 400, 0) -> file.ttf, 0, LXGWWenKai-Regular"
+        self.assertTrue(captions.face_matches(log, {"font": "LXGW WenKai"}))
+        self.assertFalse(
+            captions.face_matches(
+                log.replace("LXGWWenKai-Regular", "NotoSans-Regular"),
+                {"font": "LXGW WenKai"},
+            )
+        )
+        self.assertFalse(captions.face_matches(log, faces[-1]))
+        init(self.p, "", config.template())
+        with patch("filmcut.captions.face_matches", return_value=False):
+            layers = captions.check_fonts(
+                self.p, config.template(), {"lyrics_zh": [(0, 1, "A")]}, layers=True
+            )
+        self.assertEqual(
+            (layers[0]["role"], layers[0]["ink"]), ("lyrics", "translation")
+        )
+        self.assertEqual(layers[0]["options"], [])
+        self.assertEqual(layers[0]["size"], layout["translation"]["size"])
 
     def test_all_proxy_ratios_and_per_shot_framing(self):
         p = self.p
