@@ -1,14 +1,11 @@
 ---
 name: film-deliver
-description: 审片、局部返修保护与导出，包括 4K、HDR、ChatCut 交接和播放检查。
+description: 渲染审片版、核对批注、保护返修范围、交付成片、音频分轨或 ChatCut 工程交接。
 ---
 
-沿用最新状态，未知时运行 status。遇到批注文件用 status --notes 文件，版本不符先重新定位。局部返修查 docs/sync-revision.md。改前记下基准版本、镜号和锁定轨道，固定切点用 render --against 加 --allow 或 --lock。越界先核对，不能撤掉保护重跑。已有两版用 compare。批注不算批准。
+收到批注文件用 `status --notes 文件`，旧版先重新定位。按[当前阶段](../../../docs/workflow.md#每次只做一阶段)用 render rough、render screen 或 render final，已含预检。给出 review 指向的版本。异常查该版 report.md 与本机日志。
 
-在允许的阶段运行 render rough、render screen 或 render final，内置预检。需要提前看风险才单独 check。交付当前有效审片页。技术问题查该版 report.md 与本地 logs/，返工查 docs/workflow.md。
-
-粗剪保留原声，配乐优先可原位试听。4K 或 HDR 查 docs/delivery.md。HDR 先 check --hdr，审片用 SDR。final 按需加 --4k、--hdr。报告实际规格、放大风险和字幕接法。包装直接叠进画面，查 docs/motion.md。核对授权、隐私和最终播放效果。
-
-达芬奇精修声音查 docs/music-captions.md，按需给 screen 或 final 加 --stems。说明磁盘开销、画面已合成和 WAV 尚未加渐变。
-
-ChatCut 查 docs/chatcut.md。先 prepare 已审版本，核对目标与授权。用本机桌面 MCP 或 CLI 单路导入。只有明确要排轨时才按 cuts 和实时参数操作独立空轨，回读核对。导入状态未知时先查库，禁止自动重试。
+- [固定切点返修](../../../docs/sync-revision.md#只改一处保护其余内容)先记基准版本、镜号和锁定轨道。用 `render 阶段 --against 旧版本` 加 --allow 或 --lock。越界时保留保护，已有两版用 compare。
+- [交付规格](../../../docs/delivery.md)按需给 render final 加 --4k 或 --hdr。HDR 先 check --hdr，审片用 SDR。核对实际规格、字幕、授权、隐私和播放效果。
+- [声音精修](../../../docs/music-captions.md#在-windows-上继续精修声音)用 render screen 或 render final 加 --stems。逐镜调色交给 film-picture。
+- [ChatCut](../../../docs/chatcut.md)先用 chatcut prepare 生成交接单。核对版本、目标和授权后只走一种导入路径。状态未知先查库，不自动重试。明确要排轨才操作独立空轨并回读。

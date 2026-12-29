@@ -1,10 +1,8 @@
 ---
 name: film-dialogue
-description: 整理现场声、旁白、转写和四轨字幕。
+description: 处理同期声、旁白、转写，以及对白、旁白、歌词和译文的时间与排版。
 ---
 
-用 timeline 的 protect 标记需保护的同期声。vo 自动参与避让。重录回听完整语意和气口，区分重说和现场迟疑。保留原话来源，跨切口字幕要重听。
+在 [镜头表](../../../docs/timeline.md) 用 protect 标出要保护的同期声，vo 已自动保护。保留原话来源，重录和跨切口对白要回听。
 
-原声粗剪通过后按需 transcribe 或导入同轴 SRT。对白、旁白用成片时间分别写入 edit/subtitles.srt 和 edit/narration.srt。回听断句、人名、数字与重叠说话，重剪后重对时间。
-
-歌词、翻译及排版只在需要时查 docs/music-captions.md。只改指定轨的样式。实看遮脸、字体和阅读时间，报告有疑问的时间码。
+在 screen 阶段按需用 transcribe 转写已审粗剪或导入同轴 SRT。对白与旁白按成片秒，歌词和译文按歌曲源秒，用 import-lyrics 导入。按 [四轨字幕](../../../docs/music-captions.md#四轨字幕的时间) 只改指定轨，重剪后复核时间、人名和遮挡。

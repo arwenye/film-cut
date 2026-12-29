@@ -1,6 +1,6 @@
 # 从硬盘到第一次审片
 
-## 1　在哪台电脑工作
+## 在哪台电脑工作
 
 优先在硬盘接入的 Windows 上使用本地 Codex。云端会话看不到电脑的 E 盘。把仓库和缓存放在空间充足的本机 SSD，保持素材盘目录不变。关闭自动休眠，备份不可替代的拍摄文件。程序不需要整理原片文件名。Codex 读取的文本与图片可能发往模型服务，敏感项目先只在本地运行命令，分享去标识化的摘要。
 
@@ -20,7 +20,6 @@ cd film-cut
 py -3.12 -V
 ffprobe -version
 ffmpeg -hide_banner -filters | Select-String ' ass |ebur128|alimiter|lut3d|zscale|tonemap|xfade'
-py -3.12 -m filmcut.demo
 ```
 
 **macOS** 有 Homebrew 时可执行以下命令。使用带 libass 的 FFmpeg。若已装普通版且两个版本冲突，优先切换当前终端 PATH。
@@ -33,21 +32,19 @@ cd film-cut
 python3.12 -V
 ffprobe -version
 ffmpeg -hide_banner -filters | grep -E ' ass |ebur128|alimiter|lut3d|zscale|tonemap|xfade'
-python3.12 -m filmcut.demo
 ```
 
-两端安装 Noto Sans CJK SC 中文字体，确保 ffmpeg 还包含 libx264 和 AAC。demo 创建全新 projects/demo，用测试图和轻微噪声演示审片，不读取你的盘。再次练习请加一个全新目录参数。打开输出目录的 review.html，点第二个镜头，记一条意见并导出。浏览器若阻止本地视频，直接播放同目录 film.mp4 并记时间。不要用不支持 HTTP Range 的文件服务器审片，跳转可能回到零秒。
+两端安装 Noto Sans CJK SC 中文字体，确认 FFmpeg 包含 libx264 和 AAC。想用合成画面试跑，回到 [本地试用](../README.md#本地试用)。审片页和同目录的 film.mp4 一起保留。浏览器不支持本地播放时直接看 MP4，记录时间码。网页服务器须支持 HTTP Range 才能可靠跳转。
 
 可选功能可用仓库内虚拟环境。Windows 运行 `py -3.12 -m venv .venv`，再用 `.\.venv\Scripts\python.exe -m pip install librosa openai-whisper`。Mac 对应 `python3.12 -m venv .venv` 和 `.venv/bin/python -m pip install librosa openai-whisper`。后续命令也用对应解释器。首次转写需下载模型，曲库和原片无需上传给这些工具。
 
-## 2　开一部片子
+## 开一部片子
 
-通常让 Codex 读根目录 AGENTS.md 并运行。若技能未列出，重新从仓库根开启会话，或直接指定 .agents/skills/film-cut/SKILL.md。以下为手动等效步骤。命令实例用 PowerShell；在 Mac 把 py -3.12 换成 python3.12，把 $P 设为本地路径，素材盘用 /Volumes/盘名/目录。
+在 Codex 中打开仓库根目录。若未发现技能，可指定 [film-cut](../.agents/skills/film-cut/SKILL.md)。以下是手动操作示例。Windows 用 PowerShell，Mac 把 py -3.12 换成 python3.12，用 P="projects/pilot" 设置工程路径，素材盘用 /Volumes/盘名/目录。
 
 ```powershell
 $P = "projects/pilot"
 py -3.12 -m filmcut $P init --duration 75s --idea "我想留住那天下午，大家还没散的时候"
-py -3.12 -m filmcut $P status
 ```
 
 |位置|用途|
@@ -58,7 +55,6 @@ py -3.12 -m filmcut $P status
 |raw/、music/|可选的本地输入目录，外接盘不必复制|
 |edit/|场记、结构、时间线、音乐与字幕|
 |edit/motion.json|可选的[动态包装](motion.md)，草案另存，试映在 cache/motion/|
-|hyperframes/|旧预留目录，Remotion 不读写这里|
 |cache/、logs/|缩略图、转写、执行日志和异常|
 |renders/、history/|每次输出、历史审批和输入快照|
 |state.json、status.md|机器状态和运行 status 时生成的摘要|
@@ -69,7 +65,7 @@ py -3.12 -m filmcut $P status
 py -3.12 -m filmcut $P approve brief --note "认可试剪方向，保留现场声"
 ```
 
-## 3　盘点与重连
+## 盘点与重连
 
 ```powershell
 py -3.12 -m filmcut $P scan "E:\旅行\第一天" "E:\录音"
@@ -86,7 +82,7 @@ py -3.12 -m filmcut $P scan
 py -3.12 -m filmcut $P inspect 真实ID 12 18 0.5
 ```
 
-要先找精彩片段，可选[自动分镜与原声选片](scenes.md)。运行 `py -3.12 -m filmcut $P scenes --limit 6`，打开返回的选片页。支持按 ID 限定素材，关闭前导出保留标记。只做盘点时跳过这一步。
+要先找精彩片段，可选[自动分镜与原声选片](scenes.md)。运行 `py -3.12 -m filmcut $P scenes --limit 6`，打开返回的选片页。支持按 ID 限定素材，需要带到下次时点「导出修改」，交给 Codex 核对并保存。只做盘点时跳过这一步。
 
 盘符从 E: 变为 F: 时，先运行下面命令再用新路径重扫。跨电脑先复制工程文件夹，保留 history 和 renders，Mac 上可把第二个目录改成 /Volumes/素材盘/旅行。每个根目录分别处理。
 
@@ -96,30 +92,31 @@ py -3.12 -m filmcut $P relink "E:\旅行" "F:\旅行"
 
 子目录结构与名字须保持一致。程序匹配大小及头、中、尾各最多 64 KiB 的摘要，任一失败整批取消。抽查无法证明每一字节相同，关键素材另做完整校验。原 ID 保留。重连会使素材审核过期，需复核。重连会更新已登记的扫描范围，再运行 scan 刷新预览。不要在扫描中途拔盘。
 
-## 4　每次只做一阶段
+## 每次只做一阶段
 
-需要选歌或字幕时查[音乐与字幕](music-captions.md)。配乐优先时在 edit 前选择本地配乐和时间锚点，在 rough 同一时刻切换原声与试听；故事优先沿用下表。
+先看当前阶段和状态。仅在导演明确通过当前版本时执行该阶段的 approve。配乐优先时按[创作顺序](music-captions.md#选择工作顺序)提前选段。
 
 |看到的阶段|操作和停下来的位置|
 |---|---|
-|select|完成 selects.md。有故事线索时用 `check --story` 核对新发现、暂缺和待核内容。确认隐私、漏选和备用段落，再 approve select|
-|edit|完成 story.md 和 [timeline.json](timeline.md)，可按场景[统一机位和试色](color.md)、[试剪转场](transitions.md)，执行 check，审镜头表，再 approve edit|
+|brief|确认 brief.md 中的方向和隐私边界，再 approve brief|
+|select|完成 edit/selects.md。有故事线索时用 `check --story` 核对新发现、暂缺和待核内容。确认隐私、漏选和备用段落，再 approve select|
+|edit|完成 edit/story.md 和 [timeline.json](timeline.md)，可按场景[统一机位和试色](color.md)、[试剪转场](transitions.md)，执行 check，审镜头表，再 approve edit|
 |rough|运行 render rough，先看无配乐、无字幕的低清版，满意再 approve rough|
 |screen|可选 transcribe，校对字幕和音乐，按需[试映包装](motion.md)，更新 mix.md，运行 render screen。需要提前看风险时才单独运行 check --mix。完整试听后 approve screen|
 |final|运行 render final，按需选择[4K 与 HDR](delivery.md)，核对实际画幅、字幕、授权及报告，通看后决定是否发布|
 
 通过原声粗剪后，如需转到 ChatCut，先[生成交接单](chatcut.md)并核对接收项目。单纯准备不会改变剪辑进度。
 
-各操作前加 `py -3.12 -m filmcut $P`，approve 结尾加 `--note "本人意见"`。影片输出在新版本目录。每版审片页导出的意见要在关页前保存。把 JSON 交给 Codex 并说明“只改第二条，其余先讨论”。没有意见也无需上传任何文件。
+各操作前加 `py -3.12 -m filmcut $P`，approve 结尾加 `--note "本人意见"`。影片输出在新版本目录。每版审片页导出的意见要在关页前保存。把 JSON 交给 Codex 并说明“只改第二条，其余先讨论”。
 
-## 5　续剪与意见核对
+## 续剪与意见核对
 
 ```powershell
 py -3.12 -m filmcut $P status
 py -3.12 -m filmcut $P status --notes "E:\审片\版本-notes.json"
 ```
 
-status 只列当前步骤、上次通过的阶段和适用的入口。status.md 保留可读详情。批准和撤回会直接返回后续状态。
+续剪先看 status 和 project.md。有批注文件时直接用 status --notes 即可。stage 是所处阶段，state 决定下一步。批准或撤回会返回后续状态，无需紧接着再查。status.md 保留可读详情。
 
 |返回状态|含义|
 |---|---|
@@ -131,9 +128,23 @@ status 只列当前步骤、上次通过的阶段和适用的入口。status.md 
 
 批注的时间、原声或配乐标记随版本保存。输入后点「记一条」，导出包含全部已记批注。离开提醒受浏览器限制，导出后请检查下载文件。status --notes 只核对，不会改片或审批。旧版与当前版本不匹配时，先按旧镜头和声音重新定位。
 
-## 6　命令与排错
+### 别把预览当作审核
 
-各子命令成功时标准输出只含一行 UTF-8 JSON，路径通常相对本片根目录。独立运行 config 返回完整配置。失败时退出码非零，错误提示走标准错误。调用脚本需要从之前的文字输出切换为 JSON 解析。示例为仅预览改时长的结果。
+`review` 是可打开的文件路径，通常相对工程目录。选片、调色、接镜和配乐试听都可能返回这个字段。只有 `status` 显示 `state=review` 才在等待样片审核。采用试剪方案也不会自动通过阶段审核。
+
+|要做什么|命令|时间或编号|
+|---|---|---|
+|从原片查动作|inspect|素材 ID、原片起止秒和步长|
+|回看当前剪辑|preview|成片起止秒，含已有混音、字幕和包装|
+|比较改动前后|transition preview|前镜序号，从 1 开始。--shift 用帧数|
+|试色或检查跳色|color preview / color check|试色要参考素材，查跳色只看本片相邻镜头。见[调色](color.md)|
+|对齐多机位、选角度|sync preview / sync pick|同步预览编号与主声起止秒，见[同步选片](sync-revision.md#同步选片)|
+|试听配乐、试映包装|music-preview / motion preview|已审核的原声粗剪，按成片时间|
+|生成正式审片版|render rough / render screen|当前审核阶段，每次产生独立版本|
+
+## 命令与排错
+
+用 `python -m filmcut 工程目录 命令 --help` 查参数。长选项要写全，例如 `config --full-preset` 是整套重置，`transition preview --full` 是试听完整声画。成功返回一行 UTF-8 JSON，失败返回非零退出码和错误提示。config 单独运行返回完整配置，加 --dry-run 只预览变化。下面是预览改时长的结果。
 
 ```json
 {"changed":{"target_seconds":90},"preview":true,"review_from":"brief"}
@@ -141,7 +152,7 @@ status 只列当前步骤、上次通过的阶段和适用的入口。status.md 
 
 本地 logs/commands.jsonl 记录外部命令与诊断，logs/render.jsonl 按版本记录镜头进度。render 内置预检和渲染后的输入复核。新版本审批只跟踪实际使用的曲目、相关歌词和设置。改候选歌单、目录或选曲提示不触发重审。配乐优先时换曲、移动入点回到 edit。修改混音、已用字幕、已采用包装、mix.md 回到 screen。旧批准凭据继续按旧规则验证，未重新确认前仍可能因曲库变化失效。素材本身的大小与修改时间在预检、审核和渲染时另查。
 
-## 7　返工和安全
+## 返工和安全
 
-- 想改一版时先保存副本，可执行 `py -3.12 -m filmcut $P reopen edit --note "让第二个镜头晚半秒再切"`。撤回只解除本阶段及后续审核，不删除旧输出。想恢复旧剪法，从 history 对应版本复制具体文件，核对素材映射后重新检查和审片。不要覆盖 state.json。
+- 只是提出修改意见时先核对版本。明确要撤回已通过的阶段时，先保存副本，再执行 `py -3.12 -m filmcut $P reopen edit --note "让第二个镜头晚半秒再切"`。撤回只解除本阶段及后续审核，不删除旧输出。想恢复旧剪法，从 history 对应版本复制具体文件，核对素材映射后重新检查和审片。不要覆盖 state.json。
 - 每次仅开一个写入会话。长片临时分段和拼接文件可能占用较大空间。失败看 logs/commands.jsonl 及当前输出目录，旧成片仍在，失败目录可能留下临时文件。Git 不备份影片工程，单独备份到第二块盘。
