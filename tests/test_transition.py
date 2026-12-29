@@ -206,6 +206,30 @@ class Transitions(unittest.TestCase):
         self.cli("restore", r["trial"])
         self.assertEqual(read(self.tl), tl)
 
+    def test_preview_keeps_frames_across_matrix_tag_changes(self):
+        for i, chart in enumerate(("testsrc2", "smptebars")):
+            ff(
+                self.p,
+                "-f",
+                "lavfi",
+                "-i",
+                chart + "=s=320x180:r=25:d=1",
+                "-c:v",
+                "libx264",
+                self.p / f"raw/{i}.mp4",
+            )
+        scan(self.p, [], False)
+        tl = {
+            "shots": [
+                {"id": key, "in": 0, "dur": 1, "why": "合成"}
+                for key in read(self.p / "edit/catalog.json")
+            ]
+        }
+        result = window(
+            self.p, self.p / "cache/part", tl, config.project(self.p), 0.2, 1.8
+        )
+        self.assertEqual(len(frames(self.p / result["review"])), 40)
+
     def test_find_nonadjacent_shots_and_skip_repeat(self):
         shots = self.scene()
         shots[0]["in"] = 0

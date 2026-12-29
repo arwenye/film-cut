@@ -251,7 +251,9 @@ def mix(
 
         layers = [c for c in layers if overlaps(c)]
         cues = [c for c in cues if overlaps(c)]
-    args = ["-i", picture]
+    # The intermediate already has a fixed pixel format and size. A change in
+    # camera matrix tags must not reset the frame counters in trim and setpts.
+    args = (["-reinit_filter:v", 0] if interval else []) + ["-i", picture]
     graph, tracks = [], []
     for i, c in enumerate([*layers, *cues], 1):
         args += ["-ss", c["in"], "-t", c["dur"], "-i", data[c["id"]]["path"]]
