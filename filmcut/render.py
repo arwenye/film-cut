@@ -216,7 +216,7 @@ def segment(
         )
     check(
         int(stream.get("nb_frames", 0)) == n,
-        f"{dst.name} 实际帧数不足，请检查入出点或可变帧率",
+        f"{dst.name} 实际帧数不足或超出预期（{stream.get('nb_frames', 0)}/{n}），请检查入出点或可变帧率",
     )
 
 

@@ -148,6 +148,20 @@ class Stills(unittest.TestCase):
                 decode(self.p / out["review"]), "R" * (red - 10) + "B" * (40 - red)
             )
 
+    def test_source_frame_duration_uses_film_clock(self):
+        self.scene()
+        self.timeline["shots"][1]["still_frame"] = {
+            "at": 0.8,
+            "dur": 0.4,
+            "why": "回看",
+            "id": self.ids["video"],
+            "in": 1.4,
+        }
+        out = render.window(
+            self.p, self.p / "cache/rate", self.timeline, dict(self.cfg, fps=30), 0, 2
+        )
+        self.assertEqual(decode(self.p / out["review"]), "R" * 24 + "B" * 36)
+
     def test_photo_preview_commit_and_restore(self):
         self.scene()
         p = self.p

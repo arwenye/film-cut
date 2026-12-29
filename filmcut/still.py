@@ -125,10 +125,12 @@ def paint(inputs, graph, stream, item, offset, fps, data, filters):
         seek = ["-ss", item["in"]] if "in" in item else []
         inputs.append([*seek, "-i", src["path"]])
         vf = filters(item, src)
+        # Match the film clock before replacing frames. FFmpeg 6 can otherwise
+        # interpret a source frame's duration (e.g. 512 ticks) as film frames.
         graph.append(
             f"[{idx}:V:0]trim=end_frame=1,setpts=PTS-STARTPTS,"
             + ",".join(vf)
-            + f",tpad=stop_mode=clone:stop={b}[hold]"
+            + f",tpad=stop_mode=clone:stop={b},settb=1/{fps},setpts=N[hold]"
         )
         replace = 0
     graph.append(
