@@ -38,6 +38,16 @@ ffmpeg -hide_banner -filters | grep -E ' ass |ebur128|alimiter|lut3d|zscale|tone
 
 可选功能可用仓库内虚拟环境。Windows 运行 `py -3.12 -m venv .venv`，再用 `.\.venv\Scripts\python.exe -m pip install librosa openai-whisper`。Mac 对应 `python3.12 -m venv .venv` 和 `.venv/bin/python -m pip install librosa openai-whisper`。后续命令也用对应解释器。首次转写需下载模型，曲库和原片无需上传给这些工具。
 
+## 开剪前先聊清楚
+
+**先听这个人想拍什么，再决定第一刀。** 只咨询、找资料、盘点或单独试效果，按指定范围做，到此为止。要实际剪片时，先看本次要求和本片已有的 brief.md、project.md、配置及审核进度。新片不继承其他人或其他片的口味。换人接手、方向改变或原确认失效，先核对沿用哪些决定。同一人续剪只谈变化。单项修改只对齐这次的范围和不能动的部分。
+
+1. **只问会改变剪法的事。** 从最不确定的一件开始。想让谁记住什么，必须留住哪个瞬间，哪些人或声音不能出现？有不同剪法时用一个场景说明区别。沿用已说过的答案，与[故事构思](director.md#先聊故事)合计默认最多三轮，每次一问。够用就停。未明确的偏好给建议，隐私和授权未明的内容先排除。
+2. **给一版能改的短方案。** 说清这次要交什么、时长画幅、开头和节奏、原声与音乐谁主导，以及保留与避开的内容。有字幕再问用途、语种和译文，按需[先看字幕字样](music-captions.md#先看字幕字样)。还没定歌可用普通例句，允许把选字留到做字幕前。没有字幕就跳过。
+3. **复述后等明确答复。** 例如“给家人看的 90 秒横片。先听钥匙声，再见到人，保留那次停顿，不露门牌。先交六段候选，不加歌。按这个方向开始吗？” 要求跳过提问时直接给方案。默认值、选了字体、问完三轮或没回复都不等于同意。需要修改就只改动有分歧的部分，再确认。
+
+在 brief.md 留下本片方向，明确的参数用本片配置，决定、待核项和下一步记在 project.md。确认本片方向沿用 [brief 审核](#每次只做一阶段)，无需再问一遍。未通过前不编排正式镜头表、批量处理或渲染影片。原方向仍有效时不重复批准。只聊想法无需建工程。
+
 ## 开一部片子
 
 在 Codex 中打开仓库根目录。若未发现技能，可指定 [film-cut](../.agents/skills/film-cut/SKILL.md)。新片用新目录，已有工程直接[续剪](#续剪与意见核对)。以下是手动操作示例。Windows 用 PowerShell，Mac 把 py -3.12 换成 python3.12，用 P="projects/pilot" 设置工程路径，素材盘用 /Volumes/盘名/目录。
@@ -59,7 +69,7 @@ py -3.12 -m filmcut $P init --duration 75s --idea "我想留住那天下午，�
 |renders/、history/|每次输出、历史审批和输入快照|
 |state.json、status.md|机器状态和运行 status 时生成的摘要|
 
-先填写 brief.md。思路还散时可以[先聊故事](director.md#先聊故事)，把想找的画面和声音留在同一份构想里。每个 approve 都只在本人明确通过之后单独执行。下面是语法示例，切勿串成一键批准脚本。
+先[聊清本片](#开剪前先聊清楚)，把想找的画面和声音留在 brief.md。每个 approve 都只在本人明确通过之后单独执行。下面是语法示例，切勿串成一键批准脚本。
 
 ```powershell
 py -3.12 -m filmcut $P approve brief --note "认可试剪方向，保留现场声"
@@ -98,11 +108,11 @@ py -3.12 -m filmcut $P relink "E:\旅行" "F:\旅行"
 
 |看到的阶段|操作和停下来的位置|
 |---|---|
-|brief|在 brief.md 确认[本片审美方向](director.md#本片审美方向)和隐私边界，再 approve brief|
+|brief|[开剪前先聊清楚](#开剪前先聊清楚)，确认[本片审美方向](director.md#本片审美方向)和隐私边界，再 approve brief|
 |select|[检查漏选的停顿](scenes.md#怎么挑)，完成 edit/selects.md。有故事线索时用 `check --story` 核对新发现、暂缺和待核内容。确认隐私和备用段落，再 approve select|
 |edit|[编排段落与呼应](director.md#从选段到镜头表)，完成 edit/story.md 和 [timeline.json](timeline.md)，可按场景[统一机位和试色](color.md)、[试剪转场](transitions.md)，执行 check，审镜头表，再 approve edit|
 |rough|运行 render rough，先看无配乐、无字幕的低清版，满意再 approve rough|
-|screen|可选 transcribe，校对字幕和音乐，按需[试映包装](motion.md)，更新 mix.md，运行 render screen。需要提前看风险时才单独运行 check --mix。完整试听后 approve screen|
+|screen|可选 transcribe，有字幕时先沿用或[确认字样](music-captions.md#先看字幕字样)，校对字幕和音乐，按需[试映包装](motion.md)，更新 mix.md，运行 render screen。需要提前看风险时才单独运行 check --mix。完整试听后 approve screen|
 |final|运行 render final，按需选择[4K 与 HDR](delivery.md)，核对实际画幅、字幕、授权及报告，通看后决定是否发布|
 
 粗剪、声画版和成片均可做[审美复核](director.md#审美复核)，沿用已有审核点。构思和编排用 film-story，素材用 film-ingest，画面用 film-picture，台词与字幕用 film-dialogue，配乐用 film-bgm，审片与交付用 film-deliver。

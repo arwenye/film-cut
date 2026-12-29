@@ -16,6 +16,7 @@ from filmcut.core import (
     files,
     init,
     read,
+    stage_inputs,
     state,
     write,
 )
@@ -101,6 +102,113 @@ class MusicCaptions(unittest.TestCase):
         )
         with self.assertRaises(ValueError):
             captions.lrc_rows("[00:00]A\n[00:00]B", 3)
+
+    def test_mixed_scripts_are_local_to_lyrics_and_srt_is_plain(self):
+        cfg = config.merge(self.cfg, config.load(Path("examples/caption-letters.json")))
+        text = "开头 한글 ភ្នំខ្មែរ 结尾\n" + r"{\fnBad}"
+        write(self.edit / "lyrics/a.srt", srt(text))
+        write(self.edit / "lyrics/a.translation.srt", srt("中文翻译"))
+        captions.export(
+            self.p, self.root, 3, cfg, [{"id": "a", "at": 0, "in": 0, "dur": 3}]
+        )
+        self.assertEqual(captions.subtitles(self.root / "lyrics.srt", 3)[0][2], text)
+        ass = (self.root / "captions.ass").read_text(encoding="utf8")
+        self.assertIn(
+            r"开头 {\fnNoto Sans CJK KR}한글{\r} {\fnNoto Sans Khmer\fsp0}ភ្នំខ្មែរ{\r} 结尾\N｛＼fnBad｝",
+            ass,
+        )
+        self.assertIn("Style: translation,LXGW WenKai", ass)
+        self.assertIn(
+            r"{\fnNoto Sans Khmer\fsp0}", captions.ass_text("ខ្មែរ", captions.BASE)
+        )
+        self.assertEqual(captions.ass_text("한글", captions.BASE), "한글")
+        for role, key, val in (
+            ("base", "font_km", "X"),
+            ("lyrics", "font_ko", r"a}\pos(0,0)"),
+            ("lyrics", "font_km", None),
+            ("lyrics", "font_en", "X"),
+        ):
+            with self.assertRaises(ValueError):
+                captions.styles(
+                    config.merge(cfg, {"caption_styles": {role: {key: val}}})
+                )
+
+    def test_font_preflight_stops_on_late_missing_glyph_and_simple_shaping(self):
+        events = {"lyrics": [(0, 2, "a"), (20, 20.05, "ភ្នំ")]}
+        for log, reason in (
+            ("Glyph 0x1797 not found, selecting one more font", "U\\+1797"),
+            ("fontselect: failed to find any fallback with glyph 0x17D2", "U\\+17D2"),
+            ("Shaper: FriBidi (SIMPLE)", "HarfBuzz"),
+        ):
+            with (
+                patch("filmcut.core.run", return_value=log),
+                self.assertRaisesRegex(ValueError, reason),
+            ):
+                captions.check_fonts(self.p, self.cfg, events)
+        with patch(
+            "filmcut.core.run", return_value="Shaper: HarfBuzz (COMPLEX)"
+        ) as run:
+            captions.check_fonts(self.p, self.cfg, events)
+            self.assertIn("color=c=0x18292b:s=320x180:r=1:d=2", run.call_args.args[1])
+            self.assertFalse(run.call_args.kwargs["cwd"].exists())
+            captions.check_fonts(self.p, self.cfg, {"lyrics": []})
+            self.assertEqual(run.call_count, 1)
+
+    def test_chinese_originals_share_ink_but_keep_the_source_clock_and_position(self):
+        cues = [
+            {"id": "cn", "in": 0, "at": 0, "dur": 3},
+            {"id": "other", "in": 0, "at": 3, "dur": 3},
+        ]
+        write(self.edit / "music.json", {"cues": cues})
+        for name, text in (
+            ("cn", "中文原词"),
+            ("other", "한글"),
+            ("other.translation", "中文翻译"),
+        ):
+            write(self.edit / f"lyrics/{name}.srt", srt(text))
+        with self.assertRaisesRegex(ValueError, "cn.translation"):
+            captions.tracks(self.p, self.cfg, cues, 6)
+        cfg = config.merge(
+            self.cfg,
+            {
+                "caption_styles": {
+                    "lyrics": {"chinese_tracks": ["cn"]},
+                    "translation": {"font": "LXGW WenKai", "offset_ms": 100},
+                }
+            },
+        )
+        captions.export(self.p, self.root, 6, cfg, cues)
+        self.assertEqual(
+            captions.subtitles(self.root / "lyrics.srt", 6),
+            [(0.8, 2.7, "中文原词"), (3.8, 5.7, "한글")],
+        )
+        self.assertEqual(
+            captions.subtitles(self.root / "translation.srt", 6),
+            [(3.9, 5.8, "中文翻译")],
+        )
+        self.assertFalse((self.root / "lyrics_zh.srt").exists())
+        layout = captions.styles(cfg)
+        self.assertEqual(layout["lyrics_zh"]["margin_y"], layout["lyrics"]["margin_y"])
+        self.assertEqual(layout["lyrics_zh"]["font"], "LXGW WenKai")
+        self.assertIn(
+            "Style: lyrics_zh,LXGW WenKai",
+            (self.root / "captions.ass").read_text(encoding="utf8"),
+        )
+        write(self.edit / "lyrics/cn.translation.srt", srt("不应被使用"))
+        for mode in ("bilingual", "original", "translation", "off"):
+            trial = {**cfg, "lyrics_mode": mode}
+            events, _ = captions.tracks(self.p, trial, cues, 6)
+            self.assertEqual(bool(events.get("lyrics_zh")), mode != "off")
+            paths = stage_inputs(self.p, "screen", trial)
+            self.assertNotIn("edit/lyrics/cn.translation.srt", paths)
+            self.assertEqual("edit/lyrics/cn.srt" in paths, mode != "off")
+        for bad in ("cn", [1], ["../other"]):
+            with self.assertRaisesRegex(ValueError, "chinese_tracks"):
+                captions.styles(
+                    config.merge(
+                        cfg, {"caption_styles": {"lyrics": {"chinese_tracks": bad}}}
+                    )
+                )
 
     def test_styles_and_validation(self):
         for invalid in (

@@ -1,6 +1,8 @@
 """Role-specific subtitle layout. Song files use the original recording's clock."""
 
 import re
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROLES = ("dialogue", "narration", "lyrics", "translation")
 POSITIONS = {
@@ -73,6 +75,14 @@ def require(ok, msg):
         raise ValueError(msg)
 
 
+def valid_font(name):
+    return (
+        isinstance(name, str)
+        and name.strip()
+        and not re.search(r"[,{}\\\x00-\x1f]", name)
+    )
+
+
 def styles(cfg):
     table = cfg.get("caption_styles", {})
     require(
@@ -80,8 +90,11 @@ def styles(cfg):
         "caption_styles 仅支持 base、dialogue、narration、lyrics、translation",
     )
     for role, entry in table.items():
+        allowed = set(BASE)
+        if role == "lyrics":
+            allowed.update(("font_ko", "font_km", "chinese_tracks"))
         require(
-            isinstance(entry, dict) and set(entry) <= set(BASE),
+            isinstance(entry, dict) and set(entry) <= allowed,
             f"caption_styles.{role} 有未知字段或格式错误",
         )
     result = {}
@@ -100,12 +113,9 @@ def styles(cfg):
             )
 
         valid(isinstance(s["position"], str) and s["position"] in POSITIONS, "position")
-        valid(
-            isinstance(s["font"], str)
-            and s["font"].strip()
-            and not re.search(r"[,\x00-\x1f]", s["font"]),
-            "font",
-        )
+        for k in ("font", "font_ko", "font_km"):
+            if k in s:
+                valid(valid_font(s[k]), k)
         for k in ("color", "outline_color"):
             valid(isinstance(s[k], str) and re.fullmatch(r"#[0-9a-fA-F]{6}", s[k]), k)
         for k in ("bold", "italic"):
@@ -125,6 +135,29 @@ def styles(cfg):
             )
         if role != "base":
             result[role] = s
+    # Track IDs select the visual style, not a new input file or a fifth track.
+    keys = result["lyrics"].pop("chinese_tracks", [])
+    require(
+        isinstance(keys, list)
+        and all(
+            isinstance(k, str) and re.fullmatch(r"[a-zA-Z0-9_-]+", k) for k in keys
+        ),
+        "caption_styles.lyrics.chinese_tracks 需要中文原唱的曲目 ID 数组",
+    )
+    ink = (
+        "font",
+        "size",
+        "color",
+        "bold",
+        "italic",
+        "outline",
+        "outline_color",
+        "shadow",
+    )
+    result["lyrics_zh"] = {
+        **result["lyrics"],
+        **{k: result["translation"][k] for k in ink},
+    }
     return result
 
 
@@ -158,6 +191,19 @@ def song_path(p, key, translated):
     return p / "edit/lyrics" / (name + ".srt")
 
 
+def song_roles(cfg, key):
+    mode = cfg.get("lyrics_mode", "off")
+    if mode == "off":
+        return ()
+    if key in cfg.get("caption_styles", {}).get("lyrics", {}).get("chinese_tracks", ()):
+        return ("lyrics_zh",)
+    return (
+        ("lyrics", "translation")
+        if mode == "bilingual"
+        else ("lyrics" if mode == "original" else "translation",)
+    )
+
+
 def tracks(p, cfg, cues, total):
     """Return visible role events and layout warnings without rewriting source text."""
     layout = styles(cfg)
@@ -169,7 +215,7 @@ def tracks(p, cfg, cues, total):
         start = max(left, a + shift)
         end = min(right, b + shift)
         if round(100 * start) < round(100 * end):
-            events[role].append((start, end, text))
+            events.setdefault(role, []).append((start, end, text))
         else:
             notes.append(f"{role} 在 {a:.3f} 秒的字幕偏移后无可见时长")
 
@@ -179,10 +225,7 @@ def tracks(p, cfg, cues, total):
             for line in subtitles(path, total):
                 add(role, *line)
     mode = cfg.get("lyrics_mode", "off")
-    if mode in ("bilingual", "translation"):
-        notes.append(f"译文目标语言为 {cfg['translation_language']}，请核对翻译与人名")
     if mode != "off":
-        found = False
         for cue in cues:
             key = cue["id"]
             src = song_path(p, key, False)
@@ -194,17 +237,13 @@ def tracks(p, cfg, cues, total):
             left = cue["at"]
             right = left + cue["dur"]
             texts = {}
-            for role, path in (("lyrics", src), ("translation", trans)):
-                if (mode == "original" and role == "translation") or (
-                    mode == "translation" and role == "lyrics"
-                ):
-                    continue
+            for role in song_roles(cfg, key):
+                path = trans if role == "translation" else src
                 require(path.is_file(), f"缺少 {path.name}，请提供字幕或切换显示模式")
                 rows = subtitles(path, 86400 * 100)
                 texts[role] = [(a, b) for a, b, _ in rows]
                 for a, b, text in rows:
                     if a < origin + cue["dur"] and b > origin:
-                        found = True
                         add(
                             role,
                             left + a - origin,
@@ -213,13 +252,17 @@ def tracks(p, cfg, cues, total):
                             left,
                             right,
                         )
-            if mode == "bilingual":
+            if len(texts) == 2:
                 require(
                     texts["lyrics"] == texts["translation"],
                     f"{key} 原文和译文需逐条使用相同的歌曲时间码",
                 )
+        if events["translation"]:
+            notes.append(
+                f"译文目标语言为 {cfg['translation_language']}，请核对翻译与人名"
+            )
         require(
-            found and (events["lyrics"] or events["translation"]),
+            events["lyrics"] or events["translation"] or events.get("lyrics_zh"),
             "已开启歌词，但所选配乐区间没有可见字幕。检查歌曲源时间、偏移或设为 off",
         )
     for role, rows in events.items():
@@ -268,13 +311,53 @@ def format_srt(rows):
     )
 
 
+# Keep Khmer clusters intact. Nonzero ASS spacing breaks subscript consonants
+# and dependent vowels even when the font and complex shaper are available.
+SCRIPT = re.compile(
+    r"(?P<km>[\u1780-\u17ff\u19e0-\u19ff][\u1780-\u17ff\u19e0-\u19ff\u200b-\u200d]*)"
+    r"|(?P<ko>[\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\uac00-\ud7ff\uffa0-\uffdc]+)"
+)
+
+
+def ass_text(txt, style):
+    safe = txt.translate(str.maketrans({"{": "｛", "}": "｝", "\\": "＼"})).replace(
+        "\n", r"\N"
+    )
+
+    def select(match):
+        lang = match.lastgroup
+        font = style.get("font_" + lang)
+        if lang == "km" and not font and style["font"] == BASE["font"]:
+            font = "Noto Sans Khmer"
+        tags = rf"\fn{font}" if font else ""
+        if lang == "km":
+            tags += r"\fsp0"
+        return "{" + tags + "}" + match[0] + r"{\r}" if tags else match[0]
+
+    return SCRIPT.sub(select, safe)
+
+
 def export(p, folder, total, cfg, cues):
-    from .config import size
     from .core import write
 
     events, _ = tracks(p, cfg, cues, total)
     if not any(events.values()):
         return False
+    plain = dict(events)
+    if "lyrics_zh" in plain:
+        plain["lyrics"] = sorted(plain["lyrics"] + plain.pop("lyrics_zh"))
+    for role, rows in plain.items():
+        if rows:
+            name = "captions" if role == "dialogue" else role
+            write(folder / f"{name}.srt", format_srt(rows))
+    write_ass(folder, cfg, events)
+    return True
+
+
+def write_ass(folder, cfg, events):
+    from .config import size
+    from .core import write
+
     w, h = size(cfg)
     header = f"""[Script Info]
 ScriptType: v4.00+
@@ -286,11 +369,9 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
 """
     entries = []
     for role, s in styles(cfg).items():
-        rows = events[role]
+        rows = events.get(role)
         if not rows:
             continue
-        name = "captions" if role == "dialogue" else role
-        write(folder / f"{name}.srt", format_srt(rows))
         mx, my = round(w * s["margin_x"] / 100), round(h * s["margin_y"] / 100)
         header += (
             f"Style: {role},{s['font']},{s['size']},{ass_color(s['color'])},&H00FFFFFF,"
@@ -298,9 +379,7 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
             f"0,0,100,100,1,0,1,{s['outline']},{s['shadow']},{POSITIONS[s['position']]},{mx},{mx},{my},1\n"
         )
         for a, b, txt in rows:
-            safe = txt.translate(
-                str.maketrans({"{": "｛", "}": "｝", "\\": "＼"})
-            ).replace("\n", r"\N")
+            safe = ass_text(txt, s)
             half = round((b - a) * 500)
             fin = min(s["fade_in_ms"], half)
             fout = min(s["fade_out_ms"], half)
@@ -316,7 +395,116 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
         folder / "captions.ass",
         header + "\n".join(line for _, line in sorted(entries)) + "\n",
     )
-    return True
+
+
+def proof(p, folder, cfg, events, *, frames=None):
+    """Render a still or test one frame per cue with the actual ASS renderer."""
+    from .config import size
+    from .core import run
+
+    write_ass(folder, cfg, events)
+    w, h = size(cfg) if frames is None else (320, 180)
+    output = ["-frames:v", "1", "sample.png"] if frames is None else ["-f", "null", "-"]
+    log = run(
+        p,
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-hide_banner",
+            "-n",
+            "-loglevel",
+            "info",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=0x18292b:s={w}x{h}:r=1:d={frames or 1}",
+            "-vf",
+            "settb=1/1000,setpts=PTS+500,ass=captions.ass",
+            *output,
+        ],
+        cwd=folder,
+        stderr=True,
+    )
+    missing = re.search(
+        r"Glyph (0x[0-9A-F]+) not found|failed to find any fallback with glyph (0x[0-9A-F]+)",
+        log,
+        re.IGNORECASE,
+    )
+    if missing:
+        code = int(missing[1] or missing[2], 16)
+        role = next(
+            (
+                role
+                for role, rows in events.items()
+                if any(chr(code) in txt for _, _, txt in rows)
+            ),
+            "字幕",
+        )
+        lang = SCRIPT.match(chr(code))
+        hint = {"ko": "Noto Sans CJK KR", "km": "Noto Sans Khmer"}.get(
+            lang.lastgroup if lang else None, BASE["font"]
+        )
+        raise ValueError(
+            f"{role} 缺字 U+{code:04X}，可试 {hint}。请核对本机字体和授权，与导演确认替代字样。详见 logs/commands.jsonl"
+        )
+    require(
+        "fontselect: failed" not in log,
+        "本机未找到可用字幕字体，检查 logs/commands.jsonl 后重试",
+    )
+    if any(
+        re.search(r"[\u1780-\u17ff]", text)
+        for rows in events.values()
+        for _, _, text in rows
+    ):
+        require(
+            "(COMPLEX)" in log,
+            "高棉文需要支持 HarfBuzz 复杂排版的 FFmpeg/libass，请更换后试样",
+        )
+
+
+def check_fonts(p, cfg, events):
+    # Skip silent gaps, but test every visible line, including very short cues.
+    count = 0
+    rows = {}
+    for role, track in events.items():
+        rows[role] = []
+        for _, _, text in track:
+            rows[role].append((count, count + 1, text))
+            count += 1
+    if count:
+        with TemporaryDirectory(dir=p / "cache") as tmp:
+            proof(p, Path(tmp), cfg, rows, frames=count)
+
+
+def sample(p, args):
+    from . import config
+    from .core import stamp
+
+    cfg = config.project(p)
+    if args.config:
+        patch = config.load(args.config.expanduser())
+        require(
+            set(patch) <= {"caption_styles", "subtitle_size"},
+            "试字样只接受字幕样式与字号",
+        )
+        cfg = config.validate(config.merge(cfg, patch))
+    events = {
+        role: [(0, 1, text)]
+        for role in ROLES
+        if (text := getattr(args, role)) and text.strip()
+    }
+    if args.chinese_lyrics is not None:
+        require(
+            args.chinese_lyrics.strip()
+            and not ({"lyrics", "translation"} & events.keys()),
+            "中文原唱请单独试，不与外文歌词或译文同时试排",
+        )
+        events["lyrics_zh"] = [(0, 1, args.chinese_lyrics)]
+    require(events, "请指定至少一句试样文字，如 --dialogue 试映")
+    folder = p / "cache" / "captions" / stamp()
+    folder.mkdir(parents=True)
+    proof(p, folder, cfg, events)
+    return {"review": (folder / "sample.png").relative_to(p).as_posix()}
 
 
 def lrc_rows(text, duration):

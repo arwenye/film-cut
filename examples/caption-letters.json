@@ -1,0 +1,13 @@
+{
+  "caption_styles": {
+    "dialogue": {"font": "Noto Sans CJK SC", "position": "下面正中"},
+    "narration": {"font": "LXGW WenKai", "position": "右边"},
+    "lyrics": {
+      "position": "顶部居中",
+      "font": "Noto Sans CJK SC",
+      "font_ko": "Noto Sans CJK KR",
+      "font_km": "Noto Sans Khmer"
+    },
+    "translation": {"font": "LXGW WenKai", "position": "顶部居中", "size": 40, "margin_y": 16}
+  }
+}

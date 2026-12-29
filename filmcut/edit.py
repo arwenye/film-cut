@@ -104,7 +104,14 @@ def validate_layer(data, c, total, *, ambience=False):
 
 
 def plan(
-    p, finish=False, cfg=None, *, trial=None, music_only=False, preview_folder=None
+    p,
+    finish=False,
+    cfg=None,
+    *,
+    trial=None,
+    music_only=False,
+    preview_folder=None,
+    check_fonts=False,
 ):
     cfg = config.project(p) if cfg is None else cfg
     data = catalog(p)
@@ -227,6 +234,8 @@ def plan(
             )
     if finish:
         events, warnings = captions.tracks(p, cfg, cues, total)
+        if check_fonts:
+            captions.check_fonts(p, cfg, events)
         notes.extend(warnings)
         notes.extend(motion.warnings(motion.active(p, fps, total), fps, events, cfg))
     write(

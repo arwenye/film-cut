@@ -738,7 +738,7 @@ def render(
         return result
 
     snapshot = inputs()
-    tl, data, d, cues, protect = plan(p, finish, cfg)
+    tl, data, d, cues, protect = plan(p, finish, cfg, check_fonts=finish and not hdr)
     sources = [data[x["id"]] for x in tl["shots"]]
     has_hdr = any(x["transfer"] in delivery.CURVES for x in sources)
     tr = delivery.choose(p, tl["shots"], data, hdr)

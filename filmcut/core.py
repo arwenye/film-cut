@@ -66,7 +66,7 @@ def stamp():
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid.uuid4().hex[:6]
 
 
-def run(p, args, cwd=None):
+def run(p, args, cwd=None, *, stderr=False):
     cmd = list(map(str, args))
     with (p / "logs/commands.jsonl").open("a", encoding="utf8") as log:
         log.write(
@@ -95,7 +95,7 @@ def run(p, args, cwd=None):
         not result.returncode,
         f"{cmd[0]} 失败，见 logs/commands.jsonl\n{result.stderr.strip().splitlines()[-1][:200] if result.stderr.strip() else result.returncode}",
     )
-    return result.stdout
+    return result.stderr if stderr else result.stdout
 
 
 def ff(p, *args, cwd=None, level="error"):
@@ -148,6 +148,8 @@ def init(p, idea, cfg=None):
 看完想留下的一个感受：待定
 哪个动作或声音能让人感到它？想保留什么、避免什么？
 不能公开的人、地点和声音：待核实
+这次先交什么、剪到哪里停？
+谁的声音带故事？需要哪些字幕和译文？
 本片的风格、节奏、声音与交付参数见 [工程配置](config.json)。
 本片独有的叙事线索与需要破例的地方：待定
 """,
@@ -265,10 +267,9 @@ def stage_inputs(p, stage, cfg, *, legacy=False):
                     else []
                 )
                 lyrics = [
-                    captions.song_path(p, key, translated)
+                    captions.song_path(p, key, role == "translation")
                     for key in keys
-                    for translated in (False, True)
-                    if mode == "bilingual" or translated == (mode == "translation")
+                    for role in captions.song_roles(cfg, key)
                 ]
             paths.extend(f.relative_to(p).as_posix() for f in lyrics if f.is_file())
     if legacy and MUSIC in paths and (p / LIBRARY).is_file():
@@ -469,6 +470,8 @@ def status(p, notes=None):
         config.describe(cfg),
         "",
     ]
+    if now == "brief":
+        lines.append("先与导演对齐本片意图、边界与第一版范围。复述方案，等明确确认后再剪。")
     if "review" in result:
         lines.append(f"[打开当前版本 {result['version']}]({result['review']})")
     if notes and result["feedback"]["matches"] and feedback["notes"]:

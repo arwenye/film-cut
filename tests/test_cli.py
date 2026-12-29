@@ -92,6 +92,48 @@ class Cli(unittest.TestCase):
         self.cli("config", "--duration", "bad", fail=True)
         self.cli("render", "rough", fail=True)
 
+    def test_brief_and_caption_sample_before_editing(self):
+        p = self.p
+        before = {
+            name: (p / name).read_bytes()
+            for name in (
+                "state.json",
+                "config.json",
+                "brief.md",
+                "project.md",
+                "edit/subtitles.srt",
+            )
+        }
+        self.assertEqual(self.cli("status")["stage"], "brief")
+        self.assertIn("复述方案", (p / "status.md").read_text(encoding="utf8"))
+        self.cli("render", "rough", fail=True)
+        self.cli("caption-sample", fail=True)
+        style = self.root / "style.json"
+        write(style, {"caption_styles": {"lyrics": {"font_ko": "Noto Sans CJK KR"}}})
+        sample = self.cli(
+            "caption-sample",
+            "--config",
+            style,
+            "--lyrics",
+            "한글",
+            "--translation",
+            "试映",
+        )
+        self.assertEqual(set(sample), {"review"})
+        png = p / sample["review"]
+        self.assertTrue(png.read_bytes().startswith(b"\x89PNG"))
+        self.assertIn(
+            r"{\fnNoto Sans CJK KR}한글",
+            png.with_name("captions.ass").read_text(encoding="utf8"),
+        )
+        self.assertEqual(before, {name: (p / name).read_bytes() for name in before})
+        self.assertEqual(list((p / "history").iterdir()), [])
+        self.assertEqual(
+            self.cli("config", "--config", style, "--dry-run")["review_from"], "screen"
+        )
+        write(style, {"style": "另一个故事"})
+        self.cli("caption-sample", "--config", style, "--dialogue", "test", fail=True)
+
     def test_story_before_timeline(self):
         p = self.p
         brief, selects = p / "brief.md", p / "edit/selects.md"
