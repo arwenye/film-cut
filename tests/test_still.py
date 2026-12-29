@@ -32,6 +32,9 @@ class Stills(unittest.TestCase):
         tl = {"fps": 25, "shots": shots}
         self.assertEqual(list(still.inspect(tl, {})), [])
         shots[0]["still_frame"] = {"at": 0.5, "dur": 0.4, "why": "读清地址"}
+        with self.assertRaisesRegex(ValueError, "整帧"):
+            list(still.inspect(tl, {}))
+        shots[0]["still_frame"]["at"] = 12 / tl["fps"]
         self.assertEqual(len(list(still.inspect(tl, {}))), 1)
         self.assertIs(shots[0]["still"], True)
 
