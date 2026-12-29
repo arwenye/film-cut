@@ -143,6 +143,21 @@ def select_start(p, cue, source, phases, used):
     def clear(t):
         return all(not (a + 0.001 < t < b - 0.001) for a, b in vocals)
 
+    def fades_over_lyrics(t):
+        end = t + length
+        return any(
+            b > a and conflicts(a, b, vocals)
+            for a, b in (
+                (t, t + num(cue["fade_in"])),
+                (end - num(cue["fade_out"]), end),
+            )
+        )
+
+    def chosen(t, reason):
+        if fades_over_lyrics(t):
+            reason += "，渐变与歌声或歌词重叠，请复听"
+        return round(t, 6), reason
+
     if "in" in cue:
         start = num(cue["in"])
         check(start + length <= duration + 0.001, "选段超出歌曲长度")
@@ -150,7 +165,7 @@ def select_start(p, cue, source, phases, used):
             clear(start) and clear(start + length),
             "计划会切断歌声或歌词，请换源入点或调整段长",
         )
-        return start, "指定选段"
+        return chosen(start, "指定选段")
     info = profile_for(p, cue, source)
     sections = info.get("sections", [])
     boundaries = {
@@ -197,13 +212,13 @@ def select_start(p, cue, source, phases, used):
             for s in sections
         ) / (length * max(6, high - low))
         edges = sum(min(abs(v - x) for x in boundaries) < 0.12 for v in (t, end))
-        return (conflicts(t, end, used), penalty - 0.2 * edges, t)
+        return (conflicts(t, end, used), fades_over_lyrics(t), penalty - 0.2 * edges, t)
 
     start = min(safe, key=cost)
     reason = "按曲内强弱和乐句选段" if sections else "缺少分析，按可用长度排入"
     if conflicts(start, start + length, used):
         reason += "，曲段有重复，请试听"
-    return round(start, 6), reason
+    return chosen(start, reason)
 
 
 def score(p, arc, cues, data, total, protect):
@@ -296,10 +311,6 @@ def score(p, arc, cues, data, total, protect):
             check(data[key]["kind"] == "audio", "配乐请选择本地音频 ID")
             cue.update(at=at, dur=length)
             cue.setdefault("db", -18)
-            prior = used.setdefault(key, [])
-            start, why = select_start(p, cue, data[key], phases[i:j], prior)
-            cue["in"] = start
-            prior.append((start, start + length))
             for key_fade, other, cap in (
                 ("fade_in", "fade_out", 1),
                 ("fade_out", "fade_in", 1.5),
@@ -309,6 +320,10 @@ def score(p, arc, cues, data, total, protect):
                         min(length * 0.2, cap, max(0, length - num(cue.get(other, 0)))),
                         6,
                     )
+            prior = used.setdefault(key, [])
+            start, why = select_start(p, cue, data[key], phases[i:j], prior)
+            cue["in"] = start
+            prior.append((start, start + length))
             result.append(cue)
             reason = f"{key} · {why}，源 {start:g}–{start + length:g} 秒"
             if "vocals" not in cue:

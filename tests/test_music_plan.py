@@ -124,6 +124,12 @@ class FilmScore(unittest.TestCase):
         write(self.p / "edit/lyrics/A.srt", "1\n00:00:03,000 --> 00:00:05,000\n占位\n")
         cues, _, _ = score(self.p, [phase(4, self.track, 1)], [], self.data, 4, [])
         self.assertGreaterEqual(cues[0]["in"], 5)
+        # An explicit source edit stays put, but the audition must flag the fade.
+        cues, points, _ = score(
+            self.p, [phase(4, {**self.track, "in": 3}, 1)], [], self.data, 4, []
+        )
+        self.assertEqual(cues[0]["in"], 3)
+        self.assertIn("渐变与歌声", points[0]["notes"][0])
 
     def test_only_free_joins(self):
         a = dict(self.track, at=0, dur=4)
