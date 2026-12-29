@@ -1,9 +1,20 @@
 """Frame-quantized, local renders. Work in unique folders, never overwrite a cut."""
 
 import json
+from itertools import accumulate
 from pathlib import Path
 
-from . import captions, config, delivery, grading, joins, motion, music, revision
+from . import (
+    captions,
+    config,
+    delivery,
+    grading,
+    joins,
+    motion,
+    music,
+    music_ambience,
+    revision,
+)
 from .core import (
     STAGES,
     check,
@@ -14,6 +25,7 @@ from .core import (
     files,
     input_hashes,
     invalidate,
+    num,
     probe,
     read,
     require,
@@ -22,7 +34,9 @@ from .core import (
     state,
     write,
 )
-from .edit import plan
+from .edit import plan, validate_layer
+from .media import verify_source
+from .music_scoring import bridge_gaps, score
 
 
 def picture_filters(
@@ -270,7 +284,7 @@ def mix(
         inputs
         + f"amix=inputs={count + 1}:duration=first:normalize=0,alimiter=limit=0.85:level=0:latency=1,apad,atrim=duration={d}[mix]"
     )
-    script = "mix.ffgraph" if output == "film.mp4" else "audition.ffgraph"
+    script = "mix.ffgraph" if output == "film.mp4" else Path(output).stem + ".ffgraph"
     write(folder / script, ";".join(graph))
     video = (
         [
@@ -349,44 +363,112 @@ def mix(
     return tracks
 
 
-def music_preview(p, order=None, rests=None):
-    """Use the approved rough cut, which already contains the non-music layers."""
+def music_preview(p, order=None, rests=None, *, arc=None, ambience=None):
+    """Audition against the approved rough. It already contains the original layers."""
     s = state(p)
     check(current(p, s) in ("screen", "final"), "先确认当前原声粗剪，再试听配乐")
+    check(
+        arc is None or not (order or rests),
+        "整片计划请单独试听，不叠加 --order 或 --rest",
+    )
     rough = s["renders"]["rough"]["file"]
     cfg = config.project(p)
     tl, data, d, cues, protect = plan(p, cfg=cfg, music_only=True)
-    check(cues, "请先在 edit/music.json 选择有使用依据的音乐段落")
     original = read(p / "edit/music.json")
-    options, points = music.audition(
-        p,
-        original["cues"],
-        data,
-        tl,
-        d,
-        protect,
-        cfg.get("music_priority") == "bgm_first",
-        order,
-        rests,
-    )
+    base = original["cues"]
     folder = p / "cache/music" / stamp()
     folder.mkdir(parents=True)
+    bridges = []
+    if arc is not None:
+        curve = read(p / arc)
+        options, points, bridges = score(p, curve, base, data, d, protect)
+        check(
+            ambience is None or bridges, "请在需要寻找环境声的留白段标记 bridge 为 true"
+        )
+        write(folder / "plan.json", curve)
+    else:
+        check(cues, "请先选择有使用依据的音乐段落，或用 --plan 试听整片计划")
+        if ambience is not None:
+            check(rests or not order, "换序借声请同时指定 --rest")
+            bridges = rests or bridge_gaps(base)
+    extra, notes = [], []
+    if bridges:
+        extra, notes = music_ambience.find(
+            p, folder, p / rough, tl, data, d, protect, bridges, ambience
+        )
+        for layer in extra:
+            validate_layer(data, layer, d, ambience=True)
+        if arc is None and not rests:
+            # Only open a new gap if there is actually sound to try in it.
+            rests = [(c["at"], c["at"] + c["dur"]) for c in extra]
+    if arc is None:
+        options, points = (
+            (base, [])
+            if bridges and not rests
+            else music.audition(
+                p,
+                base,
+                data,
+                tl,
+                d,
+                protect,
+                cfg.get("music_priority") == "bgm_first",
+                order,
+                rests,
+            )
+        )
+
+    for c in options:
+        validate_layer(data, c, d)
+        num(c.get("duck_db", cfg["duck_db"]), -60, 0)
+    if arc is not None:
+        cuts = list(accumulate(shot["dur"] for shot in tl["shots"]))
+        music.music_notes(
+            p, data, d, cuts[:-1], protect, tl, trial=(options, folder, points)
+        )
+    points.extend(notes)
+    if arc is not None:
+        points.sort(key=lambda point: point["current"][0])
+    files = {"原声": "../../../" + rough, "当前": "film.mp4"}
     mix(p, folder, data, [], cues, protect, d, False, False, picture=p / rough)
-    changed = options != original["cues"]
+    changed = options != base
+    trial = [{"duck_db": cfg["duck_db"], **c} for c in options]
     if changed:
+        files["建议"] = "audition.mp4"
         mix(
             p,
             folder,
             data,
             [],
-            [{"duck_db": cfg["duck_db"], **c} for c in options],
+            trial,
             protect,
             d,
             False,
             False,
-            "audition.mp4",
+            files["建议"],
             picture=p / rough,
         )
+        write(folder / "music.json", {**original, "cues": options})
+    if extra:
+        files["加环境声"] = "room.mp4"
+        mix(
+            p,
+            folder,
+            data,
+            extra,
+            trial,
+            protect,
+            d,
+            False,
+            False,
+            files["加环境声"],
+            picture=p / rough,
+        )
+        candidate = read(p / "edit/timeline.json")
+        candidate.setdefault("layers", []).extend(extra)
+        write(folder / "timeline.json", candidate)
+    for key in {c["id"] for c in [*options, *extra]}:
+        verify_source(key, data[key])
     check(
         s == state(p)
         and current(p, s) in ("screen", "final")
@@ -394,16 +476,12 @@ def music_preview(p, order=None, rests=None):
         and cfg == config.project(p),
         "工程已变，重新试听",
     )
-    files = {"原声": "../../../" + rough, "当前": "film.mp4"}
-    if changed:
-        files["建议"] = "audition.mp4"
-        write(folder / "music.json", {**original, "cues": options})
     template = Path(__file__).with_name("listen.html").read_text(encoding="utf8")
     payload = json.dumps([files, points], ensure_ascii=False).replace("<", "\\u003c")
     write(folder / "index.html", template.replace("__MUSIC__", payload))
     return {
         "review": (folder / "index.html").relative_to(p).as_posix(),
-        "changed": changed,
+        "changed": changed or bool(extra),
     }
 
 

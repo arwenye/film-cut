@@ -1,5 +1,5 @@
 # 混音
 
-已审原声粗剪上用 music-preview 对比原声、当前和建议。试听页与候选 music.json 在 cache/music/。不用自动建议叠加导演指定的换序或撤歌。详见 docs/music-captions.md。
+在已审原声粗剪上用 music-preview。对照「原声」「当前」「建议」，有借声时再听「加环境声」。试听页和候选文件在 cache/music/。详见 docs/music-captions.md。
 
-仅在导演选定后，核对原表、素材和时间线未变，备份后只合入所选改动。换歌两侧要一起检查。重跑 check --mix 复核歌词和对白，按原流程复审。要交接声音精修才在 render screen 或 render final 加 --stems。
+仅在导演选定后核对原表、时间线、素材和歌词未变，备份后只合入选中的改动。配乐写 edit/music.json，借声从 ambience.json 取所选 layer 追加到时间线，回到镜头表和原声粗剪复审。重跑 check --mix，核对接点两侧及字幕，按 status 复审。声音交接才在 render screen 或 render final 加 --stems。

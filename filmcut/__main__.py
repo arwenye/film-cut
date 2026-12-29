@@ -64,6 +64,10 @@ def main():
         help="分析已登记曲目，按输入顺序比较相邻两首",
     )
     preview = commands.add_parser("music-preview", help="在已审原声粗剪上试听配乐")
+    preview.add_argument("--plan", type=Path, help="按整片情绪计划 JSON 试听配乐和留白")
+    preview.add_argument(
+        "--ambience", nargs="*", metavar="ID", help="找实拍环境声，可限定视频 ID"
+    )
     preview.add_argument(
         "--order", type=int, nargs="+", help="按配乐表段号试排，从 1 开始"
     )
@@ -143,7 +147,7 @@ def main():
     if a.command == "music-list":
         return music.compare(p, a.compare) if a.compare else shortlist(p)
     if a.command == "music-preview":
-        return music_preview(p, a.order, a.rest)
+        return music_preview(p, a.order, a.rest, arc=a.plan, ambience=a.ambience)
     if a.command == "import-lyrics":
         return captions.import_lyrics(p, a.id, a.file, a.translation)
     if a.command == "beats":

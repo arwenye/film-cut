@@ -2,11 +2,10 @@
 
 from itertools import pairwise
 
-from . import captions
 from .core import check, read, write
 from .music_analysis import analyze, dynamics
 from .music_harmony import chord_at
-from .music_scoring import arrange, breaks, withdraw
+from .music_scoring import arrange, breaks, profile_for, voices, withdraw
 from .music_transition import assess, conflicts, grid, transition
 
 __all__ = [
@@ -47,26 +46,6 @@ def compare(p, ids):
             lines.append("- " + assess(a[0], b[0], a[1], b[1])[2])
     write(p / "edit/music-match.md", "\n".join(lines) + "\n")
     return {"match": "edit/music-match.md"}
-
-
-def profile_for(p, c, source):
-    path = p / "edit" / f"{c['id']}.beats.json"
-    info = read(path) if path.exists() else {}
-    return info if info.get("signature") == source["signature"] else {}
-
-
-def voices(p, c, source):
-    vocals = list(c.get("vocals", []))
-    for translated in (False, True):
-        lyrics = captions.song_path(p, c["id"], translated)
-        if lyrics.is_file():
-            try:
-                vocals.extend(
-                    (a, b) for a, b, _ in captions.subtitles(lyrics, source["duration"])
-                )
-            except (ValueError, KeyError, OSError):
-                return None
-    return vocals
 
 
 def part_label(part, *, short=False):
@@ -207,13 +186,25 @@ def suggest(p, c, cues, source, protect, info):
     return candidate, notes
 
 
-def music_notes(p, data, total, cuts, protect, tl=None):
-    cues = read(p / "edit/music.json")["cues"]
+def music_notes(p, data, total, cuts, protect, tl=None, *, trial=None):
+    if trial is None:
+        cues = read(p / "edit/music.json")["cues"]
+        folder = p / "edit"
+    else:
+        cues, folder, phases = trial
     lines = [
         "# 配乐审片单",
         "",
         "除标注源秒外均为成片时间。抬升和回落描述声音强弱，具体情绪要结合画面试听。切点偏移为正时表示延后。",
     ]
+    if trial is not None:
+        lines.extend(["", "## 整片计划", ""])
+        for phase in phases:
+            a, b = phase["current"]
+            action = "配乐" if phase["music"] else "留白"
+            lines.append(
+                f"- {a:g}–{b:g} 秒 · {phase['name']} {phase['intensity']}/5 · {action} · {phase['notes'][0]}"
+            )
     for i, c in enumerate(cues):
         check(c.get("rights", "").strip(), "请逐条记录音乐使用依据")
         a, b = c["at"], c["at"] + c["dur"]
@@ -276,7 +267,7 @@ def music_notes(p, data, total, cuts, protect, tl=None):
         lines.extend(
             "- " + note for _, _, note in breaks(p, cues, tl or {}, total, protect)
         )
-    write(p / "edit/music-review.md", "\n".join(lines) + "\n")
+    write(folder / "music-review.md", "\n".join(lines) + "\n")
     return cues
 
 

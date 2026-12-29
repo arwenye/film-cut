@@ -20,6 +20,21 @@ def region(data, item, kind):
     return r
 
 
+def validate_layer(data, c, total, *, ambience=False):
+    r = data[c["id"]]
+    if ambience and r["kind"] == "video":
+        check(r["audio"], "环境声素材没有音轨")
+        region(data, c, "video")
+    else:
+        region(data, c, "audio")
+    check(num(c["at"]) + c["dur"] <= total + 0.001, "声音超出影片范围")
+    num(c["db"], -96, 12)
+    check(
+        num(c.get("fade_in", 0)) + num(c.get("fade_out", 0)) <= c["dur"],
+        "淡入淡出过长",
+    )
+
+
 def plan(p, finish=False, cfg=None, *, trial=None, music_only=False):
     cfg = config.project(p) if cfg is None else cfg
     data = catalog(p)
@@ -105,17 +120,8 @@ def plan(p, finish=False, cfg=None, *, trial=None, music_only=False):
         check(0 <= num(a) < num(b) <= total, "保护区超出时间线")
         protect.append((a, b))
 
-    def layer(c):
-        region(data, c, "audio")
-        check(num(c["at"]) + c["dur"] <= total + 0.001, "声音超出影片范围")
-        num(c["db"], -96, 12)
-        check(
-            num(c.get("fade_in", 0)) + num(c.get("fade_out", 0)) <= c["dur"],
-            "淡入淡出过长",
-        )
-
     for c in tl.get("layers", []):
-        layer(c)
+        validate_layer(data, c, total, ambience=c["role"] == "ambience")
         check(c["role"] in ("vo", "sfx", "ambience"), "声音类型应为 vo/sfx/ambience")
         if c["role"] == "vo":
             protect.append((c["at"], c["at"] + c["dur"]))
@@ -132,7 +138,7 @@ def plan(p, finish=False, cfg=None, *, trial=None, music_only=False):
         )
         include_tracks(p, data, [c["id"] for c in proposed])
         for c in proposed:
-            layer(c)
+            validate_layer(data, c, total)
             num(c.get("duck_db", cfg["duck_db"]), -60, 0)
         cues = music_notes(p, data, total, cuts[:-1], protect, tl)
         for cue in cues:

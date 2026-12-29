@@ -24,7 +24,7 @@
 - grade 为 SDR 试色，brightness 范围 −0.3 到 0.3，contrast 为 0.5 到 1.5，saturation 为 0 到 2。HDR 原片不能套用 grade 或 color。缺少标签不能证明是 SDR。不要直接剪未经确认的广色域素材。
 - [参考调色](color.md)由 color apply 在选中镜头中写入 color 对象，含 version、match 和 look。顺序为原有 grade、机位匹配、共同风格、补边和淡黑，最后才合成字幕。配色随镜头保留，换源或改变光线后重新试色。
 - [转场](transitions.md)由 transition apply 写在前镜的 transition 字段。to 记录后镜 ID 和源入点，recipe 固化画面、声音与各自时长。程序先处理各镜调色，再以原切点合成画面和主声，最后叠加其他音轨与字幕。重排镜头后需核对接点。
-- layers 接受独立音频文件，role 可为 vo、sfx、ambience。in 为源秒，at 为上片时间，dur 为使用长度。所有 db 是相对原声增益，范围 −96 至 +12。protect 是成片上的保护区间，外加 vo 自动保护。CLI 没有自动识别所有现场对白。
+- layers 接受独立音频文件，role 可为 vo、sfx、ambience。只有 ambience 也能引用有声视频的 ID，直接使用第一条音轨。可先[从实拍中找环境声](music-captions.md#整片配乐与留白)。in 为源秒，at 为上片时间，dur 为使用长度。所有 db 是相对原声增益，范围 −96 至 +12。protect 是成片上的保护区间，外加 vo 自动保护。CLI 没有自动识别所有现场对白。
 - 执行 check 检查越界、时长、色彩等。edit/checks.md 是技术提醒。多轨混音请留足余量。
 
 ## edit/music.json
