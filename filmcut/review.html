@@ -18,6 +18,7 @@ video{width:100%;height:100%;display:block}
 #layers button:active{cursor:grabbing}#layers button[aria-pressed=true]{border:1px solid var(--accent);box-shadow:0 0 0 2px #171a1b77}
 #tools{padding:12px;background:var(--panel);margin-top:10px;border-radius:8px}
 #tools .line,#roles{gap:6px;justify-content:flex-start}#roles{display:flex;flex-wrap:wrap;margin:8px 0}
+#direction{display:flex;align-items:center;gap:5px;margin:4px 0 8px}#direction small{margin-right:4px}
 #tools button{padding:5px 9px;font-size:14px}#tools [aria-pressed=true],#arrange[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
 #arrange{margin-top:10px}#hint{display:block;margin-top:7px}#hint.alert{color:var(--accent)}
 button,input{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:8px 12px}
@@ -53,9 +54,12 @@ main:has(#meta[open]) .source{display:block}
 <div id="tools" hidden>
 <div class="line"><button id="prev">上一句</button><button id="next">下一句</button><small>拖动字幕，或选中后用方向键微调</small></div>
 <div id="roles"></div>
+<div id="direction" role="group" aria-label="字幕排版方向"><small>排版方向</small>
+<button id="horizontal" aria-pressed="false" disabled>横排</button>
+<button id="vertical" aria-pressed="false" disabled>竖排</button></div>
 <div class="line"><button id="left" aria-label="向左">←</button><button id="up" aria-label="向上">↑</button><button id="down" aria-label="向下">↓</button><button id="right" aria-label="向右">→</button><button id="reset">还原这一类</button></div>
 <small id="hint" role="status"></small>
-<small>移动整类字幕，松手即记入意见。虚线内为参考安全区。导出意见后交给 Codex 试排。</small>
+<small>方向和位置只改选中的一类，自动记入意见。虚线内为参考安全区。导出意见后交给 Codex 试排。</small>
 </div>
 <div id="rail" aria-label="镜头位置"></div>
 <button id="toggle" hidden>试听配乐</button>
@@ -211,7 +215,10 @@ const names={dialogue:'对白',narration:'旁白',lyrics:'原唱主行',translat
 const order=[...subtitles].sort((a,b)=>a.start-b.start);
 const times=[...new Set(order.map(s=>s.start))];
 let selected, editing=false, current=[], epoch=0;
-const moveOf=s=>notes.find(n=>n.caption?.role===s.role)?.caption.shift||s.shift;
+const directions=$('#direction').querySelectorAll('button');
+for(const btn of directions)btn.onclick=()=>{
+ if(btn.getAttribute('aria-pressed')!=='true')refreshPlacement(btn.id);
+};
 const visible=(s,t)=>s.start<=t&&t<s.end;
 function arrange(open,role){
  if(!subtitles.length)return;
@@ -253,6 +260,10 @@ function choose(role){
 function showMove(){
  const s=current.find(item=>item.role===selected);
  if(!s)return;
+ for(const btn of directions){
+   btn.disabled=false;
+   btn.setAttribute('aria-pressed',String(btn.id===s.direction));
+ }
  const [x,y]=s.shift;
  const edge=s.x+x<5||s.y+y<5||s.x+x+s.w>95||s.y+y+s.h>95;
  const cross=current.some(o=>o!==s&&s.x+x<o.x+o.shift[0]+o.w&&s.x+x+s.w>o.x+o.shift[0]&&s.y+y<o.y+o.shift[1]+o.h&&s.y+y+s.h>o.y+o.shift[1]);
@@ -272,7 +283,16 @@ function shift(s,x,y){
 }
 function saveMove(s){
  for(const other of current)if(other!==s&&other.role===s.role)shift(other,...s.shift);
- record(names[s.role]+' · 整类字幕'+description(s.shift),{role:s.role,shift:s.shift});
+ const caption={role:s.role,shift:s.shift};
+ const changed=s.direction!==s.line.direction;
+ if(changed)caption.direction=s.direction;
+ const i=notes.findIndex(n=>n.caption?.role===s.role);
+ if(!changed&&s.shift.every((n,k)=>n===s.line.shift[k])){
+   if(i>=0)$('#notes').children[i].lastChild.click();
+   return;
+ }
+ const label=s.direction==='vertical'?'竖排':'横排';
+ record(names[s.role]+' · '+label+' · '+description(s.shift),caption);
  showMove();
 }
 function nudge(x,y){
@@ -292,8 +312,11 @@ $('#reset').onclick=()=>{
  if(i>=0)$('#notes').children[i].lastChild.click();
 };
 // Read the actual libass alpha mask. The browser never needs the production fonts.
-async function loadLine(line){
- const img=new Image();img.alt='';img.src='data:image/png;base64,'+line.png;await img.decode();
+async function loadLine(line,requested){
+ const saved=notes.find(n=>n.caption?.role===line.role)?.caption;
+ const direction=requested||saved?.direction||line.direction;
+ const alternate=direction!==line.direction;
+ const img=new Image();img.alt='';img.src='data:image/png;base64,'+(alternate?line.alternate:line.png);await img.decode();
  const canvas=document.createElement('canvas'),w=canvas.width=img.naturalWidth,h=canvas.height=img.naturalHeight;
  const ctx=canvas.getContext('2d');ctx.drawImage(img,0,0);
  const data=ctx.getImageData(0,0,w,h).data;
@@ -303,8 +326,8 @@ async function loadLine(line){
    l=Math.min(l,x);r=Math.max(r,x+1);t=Math.min(t,y);b=Math.max(b,y+1);
  }
  if(!r)return;
- const [dx,dy]=line.shift;
- return {img,role:line.role,base:line.shift,shift:moveOf(line),x:l/w*100-dx,y:t/h*100-dy,w:(r-l)/w*100,h:(b-t)/h*100};
+ const base=alternate?[0,0]:line.shift;
+ return {img,line,direction,role:line.role,base,shift:saved?.shift||line.shift,x:l/w*100-base[0],y:t/h*100-base[1],w:(r-l)/w*100,h:(b-t)/h*100};
 }
 function mount(s){
  const box=s.box=button(layers,'',()=>choose(s.role));
@@ -325,7 +348,7 @@ function mount(s){
    box.onpointercancel=()=>shift(s,x,y);
  };
 }
-async function refreshPlacement(){
+async function refreshPlacement(requested){
  if(!editing)return;
  if(clean.error){clean.onerror();return}
  const id=++epoch,t=Number(video.currentTime.toFixed(3));
@@ -337,14 +360,17 @@ async function refreshPlacement(){
  $('#prev').disabled=!times.some(v=>v<start);$('#next').disabled=!times.some(v=>v>t);
  hint.textContent=group.length?'载入字样…':'这一刻没有字幕。用上一句或下一句找字幕。';
  $('#reset').disabled=true;
+ for(const btn of directions){btn.disabled=true;btn.setAttribute('aria-pressed','false')}
  try{
-   const ready=await Promise.all(group.map(loadLine));
+   const ready=await Promise.all(group.map(line=>loadLine(line,line.role===selected?requested:null)));
    if(epoch!==id)return;
    current=ready.filter(Boolean);
    layers.append(...current.map(s=>s.img));
    current.forEach(mount);
-   if(current.length)choose(current.some(s=>s.role===selected)?selected:current[0].role);
+   const target=current.find(s=>s.role===selected);
+   if(current.length)choose(target?selected:current[0].role);
    else if(group.length)hint.textContent='这一句没有可见字形，请核对字样。';
+   if(requested&&target)saveMove(target);
  }catch{if(epoch===id)hint.textContent='字样无法读取，请重新生成声画审片版。'}
 }
 </script></html>

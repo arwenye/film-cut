@@ -227,11 +227,26 @@ class ConfigTests(unittest.TestCase):
                 self.assertEqual(
                     feedback["caption_styles"], {"dialogue": {"shift": [2, -14.25]}}
                 )
+                for direction in captions.DIRECTIONS:
+                    edited = {**note["caption"], "direction": direction}
+                    write(
+                        path,
+                        {
+                            "version": folder.name,
+                            "notes": [{**note, "caption": edited}],
+                        },
+                    )
+                    patch = status(p, path)["feedback"]["caption_styles"]
+                    self.assertEqual(
+                        patch,
+                        {"dialogue": {"shift": [2, -14.25], "direction": direction}},
+                    )
                 self.assertEqual(state(p), before)
                 self.assertEqual(config.project(p), cfg)
                 write(path, {"version": "older", "notes": [note]})
                 self.assertNotIn("caption_styles", status(p, path)["feedback"])
                 for rows in (
+                    [{**note, "caption": {**edited, "direction": "rotate"}}],
                     [note, note],
                     [{**note, "at": 0}],
                     [{**note, "caption": {"role": "narration", "shift": [1, 1]}}],
@@ -273,6 +288,8 @@ class ConfigTests(unittest.TestCase):
         events = {"dialogue": [(0, 1, "A"), (1, 2, "BB")], "narration": [(0, 2, "A")]}
         layers = captions.check_fonts(p, cfg, events, layers=True)
         self.assertEqual(len({s["png"] for s in layers}), 3)
+        self.assertEqual(layers[1]["direction"], "horizontal")
+        self.assertNotEqual(layers[1]["alternate"], layers[1]["png"])
         self.assertEqual(layers[0]["shift"], [2, -10])
         self.assertEqual(layers[-1]["shift"], [0, 0])
         captions.write_ass(p, cfg, events)

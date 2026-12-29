@@ -416,11 +416,12 @@ def check_feedback(p, data, result, item):
             check(
                 result["stage"] == "screen"
                 and isinstance(move, dict)
-                and set(move) == {"role", "shift"}
+                and set(move) in ({"role", "shift"}, {"role", "shift", "direction"})
+                and move.get("direction", "horizontal") in captions.DIRECTIONS
                 and move["role"] in captions.ROLES
                 and move["role"] not in changes
                 and captions.valid_shift(move["shift"]),
-                f"第 {i} 条字幕位置无效或重复",
+                f"第 {i} 条字幕位置或排版方向无效或重复",
             )
             if tracks is None:
                 tracks, _ = captions.tracks(
@@ -435,6 +436,8 @@ def check_feedback(p, data, result, item):
                 f"第 {i} 条位置意见对应的字幕不在画面中",
             )
             changes[role] = {"shift": move["shift"]}
+            if "direction" in move:
+                changes[role]["direction"] = move["direction"]
     feedback = {"count": count, "matches": True}
     if changes:
         feedback["caption_styles"] = changes

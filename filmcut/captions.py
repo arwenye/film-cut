@@ -2,10 +2,12 @@
 
 import base64
 import re
+import unicodedata
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROLES = ("dialogue", "narration", "lyrics", "translation")
+DIRECTIONS = ("horizontal", "vertical")
 POSITIONS = {
     "左下": 1,
     "左下角": 1,
@@ -101,7 +103,7 @@ def styles(cfg):
     for role, entry in table.items():
         allowed = set(BASE)
         if role in ROLES:
-            allowed.add("shift")
+            allowed.update(("shift", "direction"))
         if role == "lyrics":
             allowed.update(("font_ko", "font_km", "chinese_tracks"))
         require(
@@ -126,6 +128,8 @@ def styles(cfg):
         valid(isinstance(s["position"], str) and s["position"] in POSITIONS, "position")
         if "shift" in s:
             valid(valid_shift(s["shift"]), "shift")
+        if "direction" in s:
+            valid(s["direction"] in DIRECTIONS, "direction")
         for k in ("font", "font_ko", "font_km"):
             if k in s:
                 valid(valid_font(s[k]), k)
@@ -367,7 +371,62 @@ def export(p, folder, total, cfg, cues):
     return True
 
 
-def write_ass(folder, cfg, events):
+def vertical_columns(text, limit):
+    """Break before ASS escaping, preserving combining marks and Khmer subscripts."""
+    for line in text.splitlines():
+        cells = []
+        for char in unicodedata.normalize("NFC", line.strip()):
+            if cells and (
+                unicodedata.category(char).startswith("M")
+                or char in "\u200c\u200d"
+                or cells[-1].endswith(("\u17d2", "\u200d"))
+                or "\U0001f3fb" <= char <= "\U0001f3ff"
+            ):
+                cells[-1] += char
+            elif char != "\u200b":
+                cells.append(char)
+        start = 0
+        while start < len(cells):
+            end = min(start + limit, len(cells))
+            if (
+                end < len(cells)
+                and end - start > 1
+                and (
+                    cells[end] in "，。！？、；：”’）》】」』"
+                    or cells[end - 1] in "“‘（《【「『"
+                )
+            ):
+                end -= 1
+            yield cells[start:end]
+            start = end
+
+
+def layout_text(txt, style, w, h, mx, my, *, alternate=False):
+    align = POSITIONS[style["position"]] - 1
+    dx, dy = (0, 0) if alternate else style.get("shift", (0, 0))
+    x = (mx, w / 2, w - mx)[align % 3] + dx * w / 100
+    y = (h - my, h / 2, my)[align // 3] + dy * h / 100
+    vertical = style.get("direction") == "vertical"
+    if vertical == alternate:
+        point = rf"{{\pos({x:.2f},{y:.2f})}}" if dx or dy else ""
+        yield point + ass_text(txt, style)
+        return
+
+    # One upright ASS event per column. Keep manual breaks and read right to left.
+    size = style["size"]
+    cols = list(vertical_columns(txt, max(1, (h - 2 * my) // size)))
+    if not cols:
+        return
+    pitch = size * 1.15
+    x += (len(cols) - 0.5 - align % 3 * len(cols) / 2) * pitch
+    y -= (2 - align // 3) * max(map(len, cols)) * size / 2
+    for col in cols:
+        body = r"\N".join(ass_text(c, style) if not c.isspace() else r"\h" for c in col)
+        yield rf"{{\an8\q2\pos({x:.2f},{y:.2f})}}" + body
+        x -= pitch
+
+
+def write_ass(folder, cfg, events, *, alternate_at=None):
     from .config import size
     from .core import write
 
@@ -386,34 +445,26 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
         if not rows:
             continue
         mx, my = round(w * s["margin_x"] / 100), round(h * s["margin_y"] / 100)
-        align = POSITIONS[s["position"]] - 1
-        dx, dy = s.get("shift", (0, 0))
-        point = ""
-        if dx or dy:
-            x = (mx, w / 2, w - mx)[align % 3] + dx * w / 100
-            y = (h - my, h / 2, my)[align // 3] + dy * h / 100
-            point = rf"{{\pos({x:.2f},{y:.2f})}}"
         header += (
             f"Style: {role},{s['font']},{s['size']},{ass_color(s['color'])},&H00FFFFFF,"
             f"{ass_color(s['outline_color'])},&H80000000,{-int(s['bold'])},{-int(s['italic'])},"
             f"0,0,100,100,1,0,1,{s['outline']},{s['shadow']},{POSITIONS[s['position']]},{mx},{mx},{my},1\n"
         )
         for a, b, txt in rows:
-            safe = ass_text(txt, s)
             half = round((b - a) * 500)
             fin = min(s["fade_in_ms"], half)
             fout = min(s["fade_out_ms"], half)
             fade = rf"{{\fad({fin},{fout})}}"
-            entries.append(
-                (
-                    a,
-                    f"Dialogue: 0,{ass_time(a)},{ass_time(b)},{role},,0,0,0,,{fade}{point}{safe}",
-                )
-            )
+            for offset in (0, alternate_at) if alternate_at else (0,):
+                prefix = f"Dialogue: 0,{ass_time(a + offset)},{ass_time(b + offset)},{role},,0,0,0,,{fade}"
+                for line in layout_text(txt, s, w, h, mx, my, alternate=bool(offset)):
+                    entries.append((a + offset, prefix + line))
     header += "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
     write(
         folder / "captions.ass",
-        header + "\n".join(line for _, line in sorted(entries)) + "\n",
+        header
+        + "\n".join(line for _, line in sorted(entries, key=lambda e: e[0]))
+        + "\n",
     )
 
 
@@ -422,7 +473,7 @@ def proof(p, folder, cfg, events, *, frames=None, layers=False):
     from .config import size
     from .core import run
 
-    write_ass(folder, cfg, events)
+    write_ass(folder, cfg, events, alternate_at=frames if layers else None)
     w, h = size(cfg) if frames is None else (320, 180)
     output = ["-frames:v", "1", "sample.png"] if frames is None else ["-f", "null", "-"]
     if layers:
@@ -430,7 +481,7 @@ def proof(p, folder, cfg, events, *, frames=None, layers=False):
         output = ["-fps_mode", "passthrough", "-start_number", 0, "line-%d.png"]
     source = f"color=c=0x18292b:s={w}x{h}:r=1:d={frames or 1}"
     if layers:
-        source = f"color=c=black@0:s={w}x{h}:r=1:d={frames},format=rgba"
+        source = f"color=c=black@0:s={w}x{h}:r=1:d={frames * 2},format=rgba"
     log = run(
         p,
         [
@@ -513,9 +564,12 @@ def check_fonts(p, cfg, events, *, layers=False):
         if layers:
             layout = styles(cfg)
             for i, sample in enumerate(samples):
-                sample["shift"] = layout[sample["role"]].get("shift", [0, 0])
-                image = (Path(tmp) / f"line-{i}.png").read_bytes()
-                sample["png"] = base64.b64encode(image).decode("ascii")
+                style = layout[sample["role"]]
+                sample["shift"] = style.get("shift", [0, 0])
+                sample["direction"] = style.get("direction", "horizontal")
+                for key, index in (("png", i), ("alternate", i + len(samples))):
+                    image = (Path(tmp) / f"line-{index}.png").read_bytes()
+                    sample[key] = base64.b64encode(image).decode("ascii")
     return samples if layers else []
 
 

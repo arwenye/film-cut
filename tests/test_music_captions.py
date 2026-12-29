@@ -210,6 +210,61 @@ class MusicCaptions(unittest.TestCase):
                     )
                 )
 
+    def test_vertical_layout_is_per_role_and_preserves_the_source(self):
+        text = "那天的雨，\n下到天亮。"
+        write(self.edit / "subtitles.srt", srt("普通对白"))
+        write(self.edit / "narration.srt", srt(text))
+        cfg = config.merge(
+            config.template(),
+            {
+                "caption_styles": {
+                    "narration": {"direction": "vertical", "shift": [-5, 0]}
+                }
+            },
+        )
+        captions.export(self.p, self.root, 3, cfg, [])
+        self.assertEqual(captions.subtitles(self.root / "narration.srt", 3)[0][2], text)
+        ass = (self.root / "captions.ass").read_text(encoding="utf8")
+        self.assertIn("普通对白", ass)
+        self.assertIn(r"那\N天\N的\N雨\N，", ass)
+        cols = [
+            s
+            for s in ass.splitlines()
+            if s.startswith("Dialogue:") and ",narration," in s
+        ]
+        self.assertEqual(len(cols), 2)
+        points = [line.split(r"\pos(")[1].split(")")[0].split(",") for line in cols]
+        self.assertGreater(float(points[0][0]), float(points[1][0]))
+        self.assertEqual(points[0][1], points[1][1])
+        for role in captions.ROLES:
+            other = config.merge(
+                config.template(), {"caption_styles": {role: {"direction": "vertical"}}}
+            )
+            styles = captions.styles(other)
+            self.assertEqual(
+                [r for r in captions.ROLES if styles[r].get("direction") == "vertical"],
+                [role],
+            )
+        for invalid in (None, True, 90, "rotate", []):
+            with self.assertRaisesRegex(ValueError, "direction"):
+                config.validate(
+                    config.merge(
+                        cfg, {"caption_styles": {"lyrics": {"direction": invalid}}}
+                    )
+                )
+
+    def test_column_breaks_preserve_clusters_and_punctuation(self):
+        self.assertEqual(
+            list(captions.vertical_columns("甲乙丙。", 3)), [["甲", "乙"], ["丙", "。"]]
+        )
+        self.assertEqual(
+            list(captions.vertical_columns("ភ្លៀង\n한글", 8)),
+            [["ភ្លៀ", "ង"], ["한", "글"]],
+        )
+        self.assertEqual(
+            list(captions.vertical_columns("e\u0301🌙", 1)), [["é"], ["🌙"]]
+        )
+
     def test_styles_and_validation(self):
         for invalid in (
             {"font": "test\n[Events]"},
