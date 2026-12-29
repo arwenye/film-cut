@@ -31,6 +31,7 @@ from .core import (
     read,
     require,
     run,
+    shot_edges,
     stamp,
     state,
     write,
@@ -818,17 +819,17 @@ def render(
         if tr:
             for pattern in ("*.srt", "*.ass"):
                 item["files"].update({x.name: digest(x) for x in folder.glob(pattern)})
-    frames = 0
-    shots = []
-    for shot in tl["shots"]:
-        shots.append({**shot, "start": frames / fps})
-        frames += round(shot["dur"] * fps)
+    shots = tl["shots"]
     payload = json.dumps(
         {
-            "shots": shots,
+            "shots": [
+                dict(start=start, **{k: shot[k] for k in ("id", "in", "dur", "why")})
+                for shot, start in zip(shots, shot_edges(shots, fps))
+            ],
             "version": folder.name,
             "fps": fps,
             "summary": config.describe(cfg),
+            "intent": {k: cfg[k] for k in config.TEXT if k in cfg},
             "audition": audition,
             "spec": spec,
             "warnings": notes,

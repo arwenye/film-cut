@@ -2,59 +2,89 @@
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Film Cut · 审片室</title>
 <style>
-:root{color-scheme:dark;--ink:#e7e5df;--hint:#a8aba7;--accent:#f8c48d;--rule:#383e40}
-*{box-sizing:border-box}body{margin:0;background:#131719;color:var(--ink);font:15px/1.6 system-ui,sans-serif}
-main{width:min(1360px,92%);margin:3vh auto}header,.line{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-header{padding:8px 0 20px;border-bottom:1px solid var(--rule)}h1{font:italic 32px Georgia,serif;margin:0}
-h2{font-size:16px;letter-spacing:.08em;font-weight:500;margin:0}small,label{overflow-wrap:anywhere;color:var(--hint);font-size:13px}
-.layout{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(260px,1fr);gap:3%;margin-top:28px}
-video{width:min(100%,calc(65vh * __RATIO__));height:auto;margin:0 auto;background:black;aspect-ratio:__RATIO__;display:block}button,input{font:inherit;color:inherit;background:#1f2527;border:1px solid var(--rule);border-radius:5px;padding:9px 12px}
-button{cursor:pointer}button:hover{border-color:var(--accent)}input{flex:1 1 160px;min-width:0}
-time,b{font:14px monospace;color:var(--accent)}#rail{display:flex;gap:3px;margin:12px 0 18px}#rail button{min-width:0;padding:0;height:14px;border-radius:1px;background:#50585a}#rail button.on,#save{background:var(--accent);color:#171a1b}
-#list{max-height:60vh;overflow:auto;margin-top:12px}#list button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--rule);border-radius:0;padding:16px 10px;overflow-wrap:anywhere}
+:root{color-scheme:dark;--ink:#e9e8e2;--hint:#abb2b0;--accent:#ffca91;--rule:#384141;--panel:#1d2325}
+*{box-sizing:border-box}body{margin:0;background:#111618;color:var(--ink);font:15px/1.6 system-ui,sans-serif}
+main{width:min(1360px,92%);margin:3vh auto}header,.line{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{padding:6px 0 18px;border-bottom:1px solid var(--rule)}h1{font:italic 32px Georgia,serif;margin:0}
+h2{font-size:16px;letter-spacing:.04em;font-weight:550;margin:0}small,label,summary{overflow-wrap:anywhere;color:var(--hint);font-size:13px}
+.layout{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(300px,1fr);gap:20px 3%;margin-top:24px;align-items:start}
+video{width:min(100%,calc(65vh * __RATIO__));height:auto;margin:0 auto;background:black;aspect-ratio:__RATIO__;display:block}
+button,input{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:8px 12px}
+button,summary{cursor:pointer}button:hover,button:focus-visible{border-color:var(--accent)}button:disabled{opacity:.45;cursor:default}
+input{flex:1;min-width:0;width:100%}input::placeholder{color:#9aa4a3}time,b{font:14px monospace;color:var(--accent)}
+#stage{color:var(--accent);font-style:normal}#mode[aria-pressed=true],#save{background:var(--accent);color:#171a1b}
+#format{display:block;margin-top:10px}#toggle{margin-top:8px}details{margin-top:6px}
+#capture{min-width:0}#actions{display:flex;gap:10px;margin:16px 0 10px}#actions button{flex:1}
+#keep{color:#bcdecf}#drift{color:#fdc796}form{padding-bottom:18px;border-bottom:1px solid var(--rule)}
+#notes{margin:0;padding:0;list-style:none;max-height:34vh;overflow:auto}li{display:flex;align-items:baseline;gap:10px;padding:10px 0;border-bottom:1px solid var(--rule)}
+li span{flex:1;overflow-wrap:anywhere}li button{padding:2px 4px;background:none;border:none;color:var(--hint);font-size:13px}
+li button:first-child{color:var(--accent)}li button:hover{text-decoration:underline}
+#pending{flex:1;min-width:115px}#pending[data-unsaved]{color:var(--accent)}#export{margin:14px 0 4px}
+#rail{display:flex;gap:2px;margin:14px 0 0}#rail button{min-width:0;padding:0;height:14px;border-radius:1px;background:#50585a}
+#rail button.on{background:var(--accent)}#list{max-height:52vh;overflow:auto;margin-top:10px}
+#list button{display:block;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--rule);border-radius:0;padding:12px;overflow-wrap:anywhere}
 #list button.on{background:#312c27;box-shadow:inset 3px 0 var(--accent)}#list button:hover{background:#252c2c}
-#notes{margin:18px 0 0;padding:0;list-style:none}li{padding:8px 0;overflow-wrap:anywhere;border-top:1px solid var(--rule)}
-li button{padding:2px 6px;margin-right:8px}#download:disabled{opacity:.45;cursor:default}
-#pending[data-unsaved],#stage{color:var(--accent)}
-summary{cursor:pointer;color:var(--hint);font-size:13px}
-details{margin-top:10px}
-.source{display:none}
-main:has(details[open]) .source{display:block}
-@media(max-width:780px){.layout{display:block}aside{margin-top:24px}#list{max-height:350px}h1{font-size:26px}}
+#intent{padding:12px 14px;background:var(--panel);border-radius:6px;margin:0 0 18px;overflow-wrap:anywhere}
+#intent summary{color:var(--accent);font-size:14px}#intent div{margin:6px 0}#intent small{margin-right:10px}
+.source,main:not(.compare) aside,main:not(.compare) #rail{display:none}
+main:has(#meta[open]) .source{display:block}
+.compare aside{grid-column:2;grid-row:1 / span 2}.compare #capture{grid-column:1}
+@media(max-width:820px){.layout{display:flex;flex-direction:column;gap:18px;margin-top:14px}.layout>*{width:100%}.compare #capture{order:1}#list{max-height:240px}h1{font-size:25px}#mode{font-size:13px}header{padding-bottom:12px}}
 </style>
 <main>
-<header><h1>Film Cut <small>　/　审片室</small></h1><span id="stage"></span></header>
-<details><summary>版本与素材信息</summary><small id="version"></small>　<small id="summary"></small></details>
+<header><h1>Film Cut <small>　/　审片室　</small><small id="stage"></small></h1>
+<button id="mode" aria-pressed="false" aria-controls="compare">对照创作意图</button></header>
 <div class="layout"><section>
-<div id="format"></div><video src="film.mp4" controls playsinline preload="metadata"></video>
-<button id="toggle" hidden>试听配乐</button>
+<video src="film.mp4" controls playsinline preload="metadata"></video>
 <div id="rail" aria-label="镜头位置"></div>
-<form class="line"><time></time><input required maxlength="500" aria-label="修改意见" placeholder="例如：让这次回头多停半秒"><button id="save">记一条</button></form>
+<button id="toggle" hidden>试听配乐</button>
+<small id="format"></small>
+<details id="meta"><summary>版本与素材信息</summary><small id="version"></small></details>
+</section>
+<section id="capture">
+<div class="line"><h2>看片笔记</h2><time></time></div>
+<small>播放中点一下，记下这一秒的感受。</small>
+<div id="actions"><button id="keep">想保留</button><button id="drift">走神了</button></div>
+<form class="line"><input required maxlength="500" aria-label="看片意见" placeholder="也可以写下具体感受"><button id="save">记一条</button></form>
 <ul id="notes"></ul>
-<div class="line"><small id="pending" role="status"></small><button disabled id="download">导出意见 ↓</button></div>
-<small>关闭前请确认意见已下载。导出不会批准本版。</small>
-</section><aside><div class="line"><h2>剪辑点</h2><small id="count"></small></div><div id="list"></div></aside></div>
+<div class="line" id="export"><small id="pending" role="status"></small><button disabled id="download">导出意见 ↓</button></div>
+<small>关闭前请确认意见已下载。标记和导出都不会批准本版。</small>
+</section>
+<aside id="compare">
+<details id="intent" open><summary>本版创作方向</summary></details>
+<div class="line"><h2>为什么这样剪</h2><small id="count"></small></div><div id="list"></div>
+</aside></div>
 </main>
 <script>
-const {shots,version,fps,summary,audition,spec,warnings}=__PAYLOAD__;
+const {shots,version,summary,intent,audition,spec,warnings}=__PAYLOAD__;
 const $=s=>document.querySelector(s), video=$('video'), input=$('input'), notes=[];
-$('#version').textContent=version;
-$('#summary').textContent=summary;
+$('#version').textContent=version+'　'+summary;
 $('#stage').textContent=version.endsWith('-rough')?'原声粗剪':version.endsWith('-screen')?'声画审片':'成片 · 待通看';
 $('#format').textContent=[spec,...warnings].join('　');
 video.onerror=()=>$('#format').textContent+='　浏览器无法播放时请用兼容播放器打开同目录 film.mp4。';
 $('#count').textContent=shots.length+' 个镜头';
+for(const [key,name] of Object.entries({style:'风格',pacing:'节奏',color:'色彩',narration:'旁白',music:'配乐',transitions:'转场'})){
+ if(!intent[key])continue;
+ const row=document.createElement('div'), label=document.createElement('small');
+ label.textContent=name;row.append(label,intent[key]);$('#intent').append(row);
+}
+if(!intent.style)$('#intent').append(summary+'，创作方向见本片工作笔记。');
+$('#mode').onclick=()=>{
+ const on=$('main').classList.toggle('compare');
+ $('#mode').setAttribute('aria-pressed',String(on));
+ $('#mode').textContent=on?'返回初看':'对照创作意图';
+ if(on)followCut();
+};
 let withMusic=false;
+function listen(music,at,resume){
+ withMusic=music;
+ $('#toggle').textContent=music?'切回原声':'试听配乐';
+ video.onloadedmetadata=()=>{video.currentTime=at;if(resume)video.play()};
+ video.src=music?'audition.mp4':'film.mp4';
+}
 if(audition){
- const toggle=$('#toggle');
- toggle.hidden=false;
- toggle.onclick=()=>{
-   const at=video.currentTime, resume=!video.paused;
-   withMusic=!withMusic;
-   toggle.textContent=withMusic?'切回原声':'试听配乐';
-   video.onloadedmetadata=()=>{video.currentTime=at;if(resume)video.play()};
-   video.src=withMusic?'audition.mp4':'film.mp4';
- };
+ $('#toggle').hidden=false;
+ $('#toggle').onclick=()=>listen(!withMusic,video.currentTime,!video.paused);
 }
 function clock(t){
  const ms=Math.round(t*1000);
@@ -68,46 +98,65 @@ const buttons=shots.map((s,i)=>{
  const title=clock(s.start)+'　/　'+s.dur.toFixed(2)+' s';
  const bar=button($('#rail'),'',()=>jump(s.start));bar.style.flex=s.dur+' 1 0';bar.title=title;bar.setAttribute('aria-label',title);
  const row=button($('#list'),'',()=>jump(s.start));
- const heading=document.createElement('b');heading.textContent=title;
+ const heading=document.createElement('b');heading.textContent=(i+1)+' · '+title;
  const source=document.createElement('small');source.textContent=s.id+'　源 '+clock(s.in);
  source.className='source';
  row.append(heading,document.createElement('br'),s.why,source);
  return [bar,row];
 });
+function followCut(){
+ const list=$('#list'), row=$('#list .on');
+ if(!row)return;
+ const y=row.getBoundingClientRect().top-list.getBoundingClientRect().top;
+ if(y<0||y+row.offsetHeight>list.clientHeight)list.scrollTop+=y;
+}
+let active=-1;
 function update(){
  const t=video.currentTime;
  $('time').textContent=clock(t);
- const i=shots.filter(s=>s.start<=t+.0001).length-1;
- buttons.forEach((pair,j)=>pair.forEach(btn=>btn.classList.toggle('on',i===j)));
+ const i=shots.findLastIndex(s=>Math.round(s.start*1000)<=Math.round(t*1000));
+ if(i===active)return;
+ buttons[active]?.forEach(btn=>btn.classList.remove('on'));
+ active=i;buttons[i]?.forEach(btn=>btn.classList.add('on'));
+ if($('main').classList.contains('compare'))followCut();
 }
 video.ontimeupdate=update;update();
 input.onfocus=()=>video.pause();
-let exported=0;
+let dirty=false;
 function warn(event){event.preventDefault();event.returnValue=true}
 function pending(){
- const count=notes.length-exported,draft=!!input.value.trim();
+ const draft=!!input.value.trim();
  const label=$('#pending');
- label.textContent=count?count+' 条意见未导出':exported?'已请求导出全部 '+exported+' 条意见':'暂停后记下想改的地方';
+ label.textContent=notes.length?notes.length+' 条意见'+(dirty?'，待导出':'，已请求导出'):'还没有标记';
  if(draft)label.textContent+=' · 输入中的意见请先点「记一条」';
- label.toggleAttribute('data-unsaved',!!count||draft);
+ label.toggleAttribute('data-unsaved',dirty||draft);
  $('#download').disabled=!notes.length||draft;
- if(count||draft)window.addEventListener('beforeunload',warn);
+ if(dirty||draft)window.addEventListener('beforeunload',warn);
  else window.removeEventListener('beforeunload',warn);
 }
+function record(text){
+ const at=Number(video.currentTime.toFixed(3)), music=withMusic;
+ const note=audition?{at,text,withMusic:music}:{at,text};
+ const li=document.createElement('li'),body=document.createElement('span');
+ button(li,clock(at)+(audition?(music?' 配乐':' 原声'):''),()=>{
+   if(audition&&music!==withMusic)listen(music,at,false);else jump(at);
+ });
+ body.textContent=text;li.append(body);
+ button(li,'移除',()=>{
+   notes.splice(notes.indexOf(note),1);li.remove();dirty=notes.length>0;pending();
+ });
+ $('#notes').append(li);$('#notes').scrollTop=$('#notes').scrollHeight;
+ notes.push(note);dirty=true;pending();
+}
+for(const mark of $('#actions').children)mark.onclick=()=>record(mark.textContent);
 input.oninput=pending;pending();
 $('form').onsubmit=e=>{
  e.preventDefault();if(!input.value.trim())return;
- const at=Number(video.currentTime.toFixed(3)),text=input.value.trim();
- const li=document.createElement('li'),music=withMusic;
- button(li,clock(at)+(audition?(music?' 配乐':' 原声'):''),()=>{
-   jump(at);if(audition&&music!==withMusic)$('#toggle').click()
- });
- li.append(text);$('#notes').append(li);
- notes.push(audition?{at,text,withMusic}:{at,text});input.value='';pending();
+ const text=input.value.trim();input.value='';record(text);
 };
 $('#download').onclick=()=>{
  const a=document.createElement('a');a.download=version+'-notes.json';
  a.href=URL.createObjectURL(new Blob([JSON.stringify({version,notes},null,2)],{type:'application/json'}));
- a.click();exported=notes.length;pending();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+ a.click();dirty=false;pending();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 };
 </script></html>
