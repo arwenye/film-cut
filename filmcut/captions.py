@@ -2,6 +2,7 @@
 
 import base64
 import re
+import sys
 import unicodedata
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -445,6 +446,9 @@ Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour,
         if not rows:
             continue
         mx, my = round(w * s["margin_x"] / 100), round(h * s["margin_y"] / 100)
+        if alternate_at:
+            # Review masks only. Red = face, green = border, black = shadow.
+            s.update(color="#FF0000", outline_color="#00FF00")
         header += (
             f"Style: {role},{s['font']},{s['size']},{ass_color(s['color'])},&H00FFFFFF,"
             f"{ass_color(s['outline_color'])},&H80000000,{-int(s['bold'])},{-int(s['italic'])},"
@@ -539,6 +543,102 @@ def proof(p, folder, cfg, events, *, frames=None, layers=False):
             "(COMPLEX)" in log,
             "高棉文需要支持 HarfBuzz 复杂排版的 FFmpeg/libass，请更换后试样",
         )
+    return log
+
+
+def review_faces(role, style, text):
+    """Offer a small set of script-aware alternatives, preserving unrelated overrides."""
+    families = [
+        ("Noto Sans CJK SC", "Noto Sans CJK KR", "Noto Sans Khmer"),
+        ("Noto Serif CJK SC", "Noto Serif CJK KR", "Noto Serif Khmer"),
+        ("LXGW WenKai", "Nanum Pen", "Freehand"),
+    ]
+    keys = {"font"}
+    if role == "lyrics":
+        keys.update("font_" + m.lastgroup for m in SCRIPT.finditer(text))
+        if len(keys) > 1 and not re.search(r"\w", SCRIPT.sub("", text)):
+            keys.remove("font")
+    if keys == {"font"}:
+        system = {
+            "win32": ("Microsoft YaHei", "SimSun", "KaiTi"),
+            "darwin": ("PingFang SC", "Songti SC", "Kaiti SC"),
+        }
+        families.extend((name,) for name in system.get(sys.platform, ()))
+    original = {k: style.get(k, style["font"]) for k in sorted(keys)}
+    if "font_km" in keys and "font_km" not in style and style["font"] == BASE["font"]:
+        original["font_km"] = "Noto Sans Khmer"
+    yield original
+    for family in families:
+        choice = dict(zip(("font", "font_ko", "font_km"), family))
+        patch = {k: choice[k] for k in original if choice[k] != original[k]}
+        if patch:
+            yield patch
+
+
+def face_matches(log, patch):
+    # libass can silently substitute a different family. Require positive evidence.
+    def key(name):
+        return re.sub(r"[^a-z0-9]", "", name.lower())
+
+    selected = re.findall(r"fontselect: \(([^,]+),[^\n]*? -> ([^\n]+)", log)
+    return all(
+        any(
+            key(name) == key(request)
+            and key(result.rsplit(",", 1)[-1]).startswith(key(name))
+            for request, result in selected
+        )
+        for name in patch.values()
+    )
+
+
+def put_masks(target, folder, i, count):
+    for key, index in (("png", i), ("alternate", i + count)):
+        image = (folder / f"line-{index}.png").read_bytes()
+        target[key] = base64.b64encode(image).decode("ascii")
+
+
+def font_options(p, cfg, rows, samples, layout):
+    from .config import merge
+
+    for role in ROLES:
+        # Chinese originals use the translation ink and the lyrics anchor.
+        group = [
+            (r, i, text)
+            for r, track in rows.items()
+            for i, _, text in track
+            if samples[i]["ink"] == role
+        ]
+        if not group:
+            continue
+        text = "\n".join(t for _, _, t in group)
+        faces = review_faces(role, layout[role], text)
+        original = next(faces)
+        events = {}
+        for j, (r, i, t) in enumerate(group):
+            events.setdefault(r, []).append((j, j + 1, t))
+            samples[i]["font"] = original
+            samples[i]["options"] = []
+        for patch in faces:
+            trial = merge(cfg, {"caption_styles": {role: patch}})
+            with TemporaryDirectory(dir=p / "cache") as tmp:
+                folder = Path(tmp)
+                try:
+                    # Reject an unavailable family before encoding a long film's masks.
+                    probe = {role: [(0, 1, "".join(dict.fromkeys(text)))]}
+                    if not face_matches(
+                        proof(p, folder, trial, probe, frames=1), patch
+                    ):
+                        continue
+                    proof(p, folder, trial, events, frames=len(group), layers=True)
+                except ValueError:
+                    # An optional alternative must never block the approved font.
+                    continue
+                for j, (_, i, _) in enumerate(group):
+                    variant = {"patch": patch}
+                    put_masks(variant, folder, j, len(group))
+                    samples[i]["options"].append(variant)
+            if len(samples[group[0][1]]["options"]) == 2:
+                break
 
 
 def check_fonts(p, cfg, events, *, layers=False):
@@ -553,6 +653,7 @@ def check_fonts(p, cfg, events, *, layers=False):
             samples.append(
                 {
                     "role": "lyrics" if role == "lyrics_zh" else role,
+                    "ink": "translation" if role == "lyrics_zh" else role,
                     "start": start,
                     "end": end,
                 }
@@ -565,11 +666,17 @@ def check_fonts(p, cfg, events, *, layers=False):
             layout = styles(cfg)
             for i, sample in enumerate(samples):
                 style = layout[sample["role"]]
+                ink = layout[sample["ink"]]
+                sample.update(
+                    size=ink["size"],
+                    color=ink["color"],
+                    border=ink["outline_color"],
+                    align=POSITIONS[style["position"]],
+                )
                 sample["shift"] = style.get("shift", [0, 0])
                 sample["direction"] = style.get("direction", "horizontal")
-                for key, index in (("png", i), ("alternate", i + len(samples))):
-                    image = (Path(tmp) / f"line-{index}.png").read_bytes()
-                    sample[key] = base64.b64encode(image).decode("ascii")
+                put_masks(sample, Path(tmp), i, len(samples))
+            font_options(p, cfg, rows, samples, layout)
     return samples if layers else []
 
 

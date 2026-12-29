@@ -413,31 +413,41 @@ def check_feedback(p, data, result, item):
         )
         if "caption" in n:
             move = n["caption"]
+            role = move.get("role") if isinstance(move, dict) else None
             check(
                 result["stage"] == "screen"
-                and isinstance(move, dict)
-                and set(move) in ({"role", "shift"}, {"role", "shift", "direction"})
-                and move.get("direction", "horizontal") in captions.DIRECTIONS
-                and move["role"] in captions.ROLES
-                and move["role"] not in changes
-                and captions.valid_shift(move["shift"]),
-                f"第 {i} 条字幕位置或排版方向无效或重复",
+                and role in captions.ROLES
+                and role not in changes
+                and len(move) > 1
+                and set(move)
+                <= {
+                    "role",
+                    "shift",
+                    "direction",
+                    "font",
+                    "font_ko",
+                    "font_km",
+                    "size",
+                    "color",
+                }
+                and move.get("size", 0) is not None,
+                f"第 {i} 条字幕设置无效或重复",
             )
             if tracks is None:
-                tracks, _ = captions.tracks(
-                    p, config.project(p), read(p / MUSIC)["cues"], duration
-                )
-            role = move["role"]
-            visible = tracks[role] + (
-                tracks.get("lyrics_zh", []) if role == "lyrics" else []
-            )
+                cfg = config.project(p)
+                tracks, _ = captions.tracks(p, cfg, read(p / MUSIC)["cues"], duration)
+            patch = {k: v for k, v in move.items() if k != "role"}
+            captions.styles(config.merge(cfg, {"caption_styles": {role: patch}}))
+            visible = tracks[role]
+            if role == "lyrics" or (
+                role == "translation" and not {"shift", "direction"}.intersection(patch)
+            ):
+                visible = visible + tracks.get("lyrics_zh", [])
             check(
                 any(a <= n["at"] < b for a, b, _ in visible),
-                f"第 {i} 条位置意见对应的字幕不在画面中",
+                f"第 {i} 条意见对应的字幕不在画面中",
             )
-            changes[role] = {"shift": move["shift"]}
-            if "direction" in move:
-                changes[role]["direction"] = move["direction"]
+            changes[role] = patch
     feedback = {"count": count, "matches": True}
     if changes:
         feedback["caption_styles"] = changes

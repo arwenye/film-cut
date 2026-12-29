@@ -230,7 +230,7 @@ py -3.12 -m filmcut $P check --mix
 | base | 共用设置。dialogue、narration、lyrics、translation 分别覆盖对应字段 |
 | position | 左上、顶部居中、右上、左边、正中、右边、左下、下面正中、右下。只决定对齐位置 |
 | direction | 每类独立设置，省略时为 horizontal（横排）。vertical（竖排）从上往下读，长句向左换列。可在[审片页切换](workflow.md#在画面上拖动字幕)。不设在 base。声画版和 SDR 成片保留排版，SRT 和 HDR 文字轨由播放器排版 |
-| font、size | 本机字体名称和 16–120 的整数字号。size 为 null 时继承 subtitle_size。请核实中文字体实际安装和字幕字形 |
+| font、size | 本机字体名称和 16–120 的整数字号。size 为 null 时继承 subtitle_size。可在[审片页](workflow.md#在画面上拖动字幕)换字、改大小和字色 |
 | font_ko、font_km | 只在 lyrics 可选。分别覆盖韩文字母与音节、高棉文字，混排后恢复原样式。未指定时沿用本轨 font。默认 Noto Sans CJK SC 遇到高棉文改用 Noto Sans Khmer。译文单独设置，见[试样](#先看字幕字样) |
 | chinese_tracks | 只在 lyrics 可选。曲目 ID 数组，默认空。列出的歌曲只用主行原词，字形跟随 translation。清空传 `[]` |
 | color、outline_color | 字色和描边色，使用 #RRGGBB，例如 #FFE3B6 |
