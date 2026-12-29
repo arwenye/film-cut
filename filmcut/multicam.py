@@ -109,6 +109,7 @@ def pick(p, a):
     check(end > start, "请给主声范围内至少一帧的选片区间")
     trial.update(start=start / fps, frames=end - start)
     results = sync["results"]
+    trial["names"] = {k: Path(data[k]["path"]).name for k in [master, *results]}
     if src["kind"] == "video":
         results = {master: {"offset": 0, "overlap": [0, src["duration"]]}, **results}
     for key, row in results.items():
