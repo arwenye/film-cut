@@ -122,15 +122,17 @@ function update(){
 }
 video.ontimeupdate=update;update();
 input.onfocus=()=>video.pause();
-let dirty=false;
+let dirty=false, lastExportCount=null;
 function warn(event){event.preventDefault();event.returnValue=true}
 function pending(){
  const draft=!!input.value.trim();
  const label=$('#pending');
- label.textContent=notes.length?notes.length+' 条意见'+(dirty?'，待导出':'，已请求导出'):'还没有标记';
+ if(notes.length)label.textContent=notes.length+' 条意见'+(dirty?'，待导出':'，已请求导出');
+ else if(dirty)label.textContent='已清空，请重新导出';
+ else label.textContent=lastExportCount===0?'已请求导出空列表':'还没有标记';
  if(draft)label.textContent+=' · 输入中的意见请先点「记一条」';
  label.toggleAttribute('data-unsaved',dirty||draft);
- $('#download').disabled=!notes.length||draft;
+ $('#download').disabled=draft||(!notes.length&&lastExportCount===null);
  if(dirty||draft)window.addEventListener('beforeunload',warn);
  else window.removeEventListener('beforeunload',warn);
 }
@@ -143,7 +145,8 @@ function record(text){
  });
  body.textContent=text;li.append(body);
  button(li,'移除',()=>{
-   notes.splice(notes.indexOf(note),1);li.remove();dirty=notes.length>0;pending();
+   notes.splice(notes.indexOf(note),1);li.remove();
+   dirty=notes.length>0||lastExportCount>0;pending();
  });
  $('#notes').append(li);$('#notes').scrollTop=$('#notes').scrollHeight;
  notes.push(note);dirty=true;pending();
@@ -157,6 +160,6 @@ $('form').onsubmit=e=>{
 $('#download').onclick=()=>{
  const a=document.createElement('a');a.download=version+'-notes.json';
  a.href=URL.createObjectURL(new Blob([JSON.stringify({version,notes},null,2)],{type:'application/json'}));
- a.click();dirty=false;pending();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+ a.click();lastExportCount=notes.length;dirty=false;pending();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
 };
 </script></html>

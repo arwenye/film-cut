@@ -349,6 +349,13 @@ class frames_to_time:
         report = p / "status.md"
         self.assertIn("|1|0.200|无配乐粗剪|1|", report.read_text(encoding="utf8"))
         self.assertNotIn("私人看片笔记", report.read_text(encoding="utf8"))
+        write(notes, {"version": current["version"], "notes": []})
+        self.assertEqual(
+            self.cli("status", "--notes", notes)["feedback"],
+            {"count": 0, "matches": True},
+        )
+        self.assertNotIn("批注定位", report.read_text(encoding="utf8"))
+        self.assertEqual(before, read(p / "state.json"))
         write(notes, {**payload, "version": "old"})
         self.assertFalse(self.cli("status", "--notes", notes)["feedback"]["matches"])
         self.assertNotIn("批注定位", report.read_text(encoding="utf8"))
