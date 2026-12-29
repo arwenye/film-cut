@@ -106,6 +106,8 @@ Codex 结合你给的想法、镜头和实际听到的音乐安排先后。它�
 
 ## 在 Windows 上继续精修声音
 
+想在同一条时间线剪原片、挪配乐并保留渐变时，用[达芬奇多轨精剪](resolve.md)。以下适合画面已经剪定，只需独立 WAV 的情况。
+
 [DaVinci Resolve](https://www.blackmagicdesign.com/cn/products/davinciresolve) 有 Windows 版。可以先用免费版的 Fairlight。保留**整份 Film Cut 工程、原始硬盘素材和授权音乐源文件**。工程里的索引只记录原片位置。跨机前备份，并核对独立曲库路径。
 
 1. 让 Codex 在声画版或成片导出时加 `--stems`。例如 `render screen --stems`。20 分钟每条 WAV 约 346 MB，另需留出画面空间。
