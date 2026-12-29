@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Film Cut · 同步选片</title>
+<style>
+*{box-sizing:border-box}body{margin:3% auto;width:min(94%,1000px);background:#161a1b;color:#ece8df;font:15px/1.55 system-ui}
+h1{font:600 24px system-ui}small,output{color:#b8cdc5}b{color:#f3c893}
+section{position:relative;overflow:hidden;margin:12px 0;background:#000}
+video,#tiles{position:absolute;inset:0;width:100%;height:100%;transform-origin:0 0}#tiles{display:grid}#tiles[hidden]{display:none}
+button{color:inherit;font:inherit;background:#2b3434;border:1px solid #485351;padding:7px 12px;border-radius:6px;cursor:pointer}
+button:disabled{cursor:default;opacity:.55}button:enabled:hover{border-color:#ecbc89}button[aria-pressed=true],#save{background:#efc593;color:#171b1b}
+#tiles button{background:transparent;border:2px solid #141718;text-align:left;display:flex;align-items:start;padding:4px;border-radius:0}
+#tiles button[aria-pressed=true]{border-color:#efc593}#tiles span{color:white;background:#131313ca;padding:3px 7px;overflow-wrap:anywhere}
+#tiles button[aria-pressed=true] span{background:#efc593;color:#171b1b}
+nav,footer,header,#cuts{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}header{justify-content:space-between}
+input{width:100%;accent-color:#efc593}#msg{color:#efc593}output{font-variant-numeric:tabular-nums}
+</style>
+<main><header><h1>同步选片</h1><small id="master"></small></header>
+点击画面选择机位，再移动到下一处切点。声音始终跟随主声。
+<section><video playsinline preload="auto" src="grid.mp4"></video><div id="tiles"></div></section>
+<input type="range" step="1" min="0" value="0" aria-label="选段帧">
+<nav><button id="play">播放</button><button id="back">−1 帧</button><button id="next">+1 帧</button><button id="watch" aria-pressed="false">试看剪辑</button><output></output></nav>
+<div id="cuts"></div>
+<footer><button id="undo">撤销</button><button id="remove">删除当前切点</button><button id="save" disabled>导出选片</button></footer>
+<p id="msg" role="status"></p>
+<small id="skipped"></small><p>导出后交给 Codex 生成镜头草案。关闭页面前请保存选择。原片与剪辑单保持原样。</p></main>
+<script>
+const data=__DATA__, $=s=>document.querySelector(s), v=$('video'), bar=$('input'), tiles=$('#tiles');
+const ids=Object.keys(data.angles), cols=data.cols, rows=Math.ceil(ids.length/cols), fps=data.fps, last=data.frames-1;
+bar.max=last;
+$('section').style.aspectRatio=cols*480+'/'+(rows*270);
+tiles.style.gridTemplateColumns='repeat('+cols+',1fr)';
+tiles.style.gridTemplateRows='repeat('+rows+',1fr)';
+$('#master').textContent='主声 '+data.master+'　·　'+fps+' fps';
+$('#skipped').textContent=Object.entries(data.skipped).map(([k,v])=>k+' 跳过 · '+v).join('　');
+let cuts=[],historyStack=[],watch=false,dirty=false;
+const frame=()=>Math.min(last,Math.floor(v.currentTime*fps+.0001));
+function covers(id,a,b){const [lo,hi]=data.angles[id].span;return lo<=a&&b<=hi}
+function seek(f){v.pause();v.currentTime=(Math.max(0,Math.min(last,f))+.1)/fps;draw()}
+function current(f){return cuts.filter(c=>c.frame<=f).at(-1)}
+function change(next){historyStack.push(cuts);cuts=next;dirty=true;refresh()}
+function select(id){
+ const f=frame();if(!covers(id,f,f+1))return;
+ change([...cuts.filter(c=>c.frame!==f),{id,frame:f}].sort((a,b)=>a.frame-b.frame));
+}
+const buttons=ids.map(id=>{
+ const btn=document.createElement('button');btn.append(document.createElement('span'));tiles.append(btn);
+ btn.onclick=()=>select(id);return btn;
+});
+function refresh(){
+ $('#cuts').replaceChildren();
+ let warning=cuts[0]?.frame===0?'':'请先在第 0 帧选择机位。';
+ for(const [i,c] of cuts.entries()){
+   const b=cuts[i+1]?.frame??data.frames;
+   const valid=covers(c.id,c.frame,b)&&(b-c.frame)/fps>=.04;
+   if(!valid&&!warning)warning='请检查标出的区间，机位需要覆盖整段，每段至少 0.04 秒。';
+   const btn=document.createElement('button');
+   btn.textContent=(valid?'':'⚠ ')+c.frame+' 帧 · '+c.id;btn.onclick=()=>seek(c.frame);$('#cuts').append(btn);
+ }
+ $('#msg').textContent=warning;$('#save').disabled=!!warning;$('#undo').disabled=!historyStack.length;
+ draw();
+}
+function draw(){
+ const f=frame(), c=current(f);bar.value=f;
+ $('output').textContent='主声 '+(data.start+f/fps).toFixed(3)+' 秒 · 第 '+f+' 帧';
+ $('#play').textContent=v.paused?'播放':'暂停';
+ $('#remove').disabled=!c;
+ buttons.forEach((btn,i)=>{
+   const id=ids[i];btn.disabled=!covers(id,f,f+1);
+   btn.firstChild.textContent=id+(btn.disabled?' · 未录制':'');
+   btn.setAttribute('aria-pressed',c?.id===id&&!btn.disabled);
+ });
+ const i=ids.indexOf(c?.id);
+ v.style.transform=watch&&i>=0?'translate('+(-100*(i%cols))+'%,'+(-100*Math.floor(i/cols))+'%) scale('+cols+','+rows+')':'';
+ v.style.visibility=watch&&(!c||!covers(c.id,f,f+1))?'hidden':'visible';
+}
+function tick(){draw();if(!v.paused)requestAnimationFrame(tick)}
+v.onplay=tick;v.onpause=v.onseeked=v.onloadedmetadata=draw;
+v.onerror=()=>$('#msg').textContent='请保留同目录 grid.mp4，用支持 H.264 的浏览器打开。';
+$('#play').onclick=()=>v.paused?v.play():v.pause();
+bar.oninput=()=>seek(+bar.value);
+$('#back').onclick=()=>seek(frame()-1);$('#next').onclick=()=>seek(frame()+1);
+$('#watch').onclick=()=>{
+ watch=!watch;tiles.hidden=watch;$('#watch').setAttribute('aria-pressed',watch);
+ $('#watch').textContent=watch?'回到多机位':'试看剪辑';
+ $('section').style.aspectRatio=watch?'16/9':cols*480+'/'+(rows*270);
+ v.style.objectFit='fill';draw();
+};
+$('#undo').onclick=()=>{cuts=historyStack.pop();dirty=true;refresh()};
+$('#remove').onclick=()=>{const c=current(frame());if(c)change(cuts.filter(x=>x!==c))};
+$('#save').onclick=()=>{
+ const a=document.createElement('a');a.download=data.trial+'-cuts.json';
+ a.href=URL.createObjectURL(new Blob([JSON.stringify({trial:data.trial,cuts})],{type:'application/json'}));
+ a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);dirty=false;
+};
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}};
+refresh();
+</script></html>

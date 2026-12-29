@@ -3,7 +3,7 @@
 import tempfile
 from pathlib import Path
 
-from . import config, media, trials
+from . import config, media, trials, multicam
 from .core import check, ff, num, read, stamp, write
 
 RATE = 4000
@@ -20,6 +20,13 @@ def options(commands):
         "--guess", type=float, default=0, help="主声秒减画面秒，默认 0"
     )
     preview.add_argument("--search", type=float, default=60, help="猜测值两侧搜索秒数")
+    pick = sub.add_parser("pick", help="在主声起止秒内对照同步机位")
+    pick.add_argument("trial")
+    pick.add_argument("start", type=float)
+    pick.add_argument("end", type=float)
+    sub.add_parser("cuts", help="将导出的机位选择转成镜头草案").add_argument(
+        "file", type=Path
+    )
     for op in ("apply", "restore"):
         sub.add_parser(op, help="采用或撤销本次同步").add_argument("trial")
 
@@ -254,7 +261,7 @@ def preview(p, a):
     write(folder / "report.md", "\n\n".join(notes))
     write(
         folder / "trial.json",
-        {"context": ctx, "variants": variants, "results": results},
+        {"context": ctx, "master": a.master, "variants": variants, "results": results},
     )
     return {
         "trial": folder.name,
@@ -266,6 +273,10 @@ def preview(p, a):
 
 
 def execute(p, a):
+    if a.action == "pick":
+        return multicam.pick(p, a)
+    if a.action == "cuts":
+        return multicam.cuts(p, a.file)
     if a.action == "preview":
         return preview(p, a)
     return trials.commit(
