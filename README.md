@@ -41,7 +41,7 @@ python3.12 -m filmcut projects/demo scenes --limit 6
 |找素材|找回上次标过的雨中车窗，再看看没注意到的安静镜头|[分镜和看片记录](docs/scenes.md) · [硬盘重连](docs/workflow.md#盘点与重连)|
 |理故事|对照构想，告诉我哪些拍到了，哪些还没看完|[线索核对](docs/director.md#接上硬盘之后) · [镜头表](docs/timeline.md)|
 |切机位|用录音笔做主声，给我看开门时两台相机的画面|[同步选片](docs/sync-revision.md#同步选片)|
-|接镜和精剪|帮我找能接上推门动作的镜头，选好后试试提前五帧|[找接镜](docs/transitions.md#让-codex-主动找两镜) · [试剪和收藏转场](docs/transitions.md)|
+|接镜和节奏|我想拍出他舍不得走。你来找切点，给我对比一处最影响情绪的接法|[怎么设计](docs/director.md#从选段到镜头表) · [按动机找接法](docs/transitions.md#按动机找接法) · [局部精剪](docs/transitions.md#把切点提前几帧)|
 |调色|按这张截图试色，先检查两个机位切换时脸色有没有跳变|[调色与连续性](docs/color.md)|
 |配乐与留白|等他说完再进音乐，换歌时试试同场的脚步声|[整片配乐](docs/music-captions.md#整片配乐与留白) · [换歌](docs/music-captions.md#让两首歌接得自然)|
 |字幕与包装|先给我两套字样。韩文和高棉文要清楚，译文试手写体|[先看字样](docs/music-captions.md#先看字幕字样) · [四轨字幕](docs/music-captions.md#四轨字幕的时间) · [封面和动态包装](docs/motion.md)|

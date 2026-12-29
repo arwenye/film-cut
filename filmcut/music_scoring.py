@@ -41,9 +41,8 @@ def speech_ranges(p, total, protect, *, strict=False):
     return spans
 
 
-def breaks(p, cues, tl, total, protect):
+def breaks(cues, tl, spans):
     """Surface overlapping lines and protected sounds with the original shot intent."""
-    spans = speech_ranges(p, total, protect)
     covered = [(c["at"], c["at"] + c["dur"]) for c in cues]
     merged = []
     for a, b in sorted(spans):

@@ -2,11 +2,12 @@ import importlib.util
 import re
 import sys
 
-from . import captions, config, delivery, grading, joins, motion
+from . import captions, config, delivery, grading, joins, motion, rhythm
 from .core import check, num, read, run, stamp, state, write
 from .library import include_tracks
 from .media import catalog, verify_source
 from .music import music_notes
+from .music_scoring import speech_ranges
 
 # Retain the original public SRT reader for existing projects.
 subtitles = captions.subtitles
@@ -112,6 +113,7 @@ def plan(
     music_only=False,
     preview_folder=None,
     check_fonts=False,
+    review=None,
 ):
     cfg = config.project(p) if cfg is None else cfg
     data = catalog(p)
@@ -205,6 +207,8 @@ def plan(
     notes.extend(joins.inspect(tl["shots"], data, fps, protect))
     if trial is not None and preview_folder is None:
         return tl, data, total, [], protect
+    speech = speech_ranges(p, total, protect)
+    labels, moments = rhythm.picture(tl, data, cuts[:-1], speech)
     cues = []
     music_first = cfg.get("music_priority") == "bgm_first"
     if music_first or finish or music_only:
@@ -225,6 +229,8 @@ def plan(
             protect,
             tl,
             trial=(proposed, preview_folder, []) if preview_folder else None,
+            moments=moments,
+            speech=speech,
         )
         for cue in cues:
             cue.setdefault("duck_db", cfg["duck_db"])
@@ -238,10 +244,27 @@ def plan(
             captions.check_fonts(p, cfg, events)
         notes.extend(warnings)
         notes.extend(motion.warnings(motion.active(p, fps, total), fps, events, cfg))
+    moments.sort(key=lambda point: point["at"])
+    if review is not None:
+        review.update(joins=labels, moments=moments)
+    lines = [
+        "## 接镜与呼吸",
+        "先连看前后动作、听尾音。以下只供复看，保留有意的重复与停顿。",
+    ]
+    lines.extend(f"- {point['at']:.3f} 秒 · {point['note']}" for point in moments)
+    if labels:
+        lines += ["", "### 当前接法"]
+        lines.extend(
+            f"- {t:.3f} 秒 · {i} → {i + 1} · {label}"
+            for i, (t, label) in enumerate(zip(cuts, labels), 1)
+        )
     write(
         (preview_folder or p / "edit") / "checks.md",
         f"# 技术预检 · {frames} 帧 · {total:.3f} s\n\n"
-        + "\n".join("- " + n for n in notes),
+        + "\n".join("- " + n for n in notes)
+        + "\n\n"
+        + "\n".join(lines)
+        + "\n",
     )
     return tl, data, total, cues, protect
 
