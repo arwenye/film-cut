@@ -20,9 +20,8 @@ __all__ = [
 
 
 def compare(p, ids):
+    check(len(ids) >= 2, "比较需要至少两个已登记的曲目 ID，单曲分析请用 beats")
     results = [analyze(p, key) for key in ids]
-    if len(ids) == 1:
-        return results[0]
     edges = []
     lines = ["# 曲尾接曲头 · 选定片段后按实际位置复核歌声、调性和节拍", ""]
     for key, result in zip(ids, results):

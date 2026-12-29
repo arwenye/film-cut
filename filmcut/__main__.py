@@ -10,6 +10,7 @@ from . import (
     config,
     delivery,
     motion_trial,
+    music,
     revision,
     scenes,
     sync,
@@ -19,7 +20,6 @@ from .core import STAGES, configure, decision, init, state, status
 from .edit import plan, transcribe
 from .library import shortlist
 from .media import inspect_range, relink, scan
-from .music import compare
 from .render import music_preview, render
 
 
@@ -56,7 +56,13 @@ def main():
     cmd.add_argument("id")
     for field in ("start", "end", "step"):
         cmd.add_argument(field, type=float)
-    commands.add_parser("music-list", help="整理配置中的本地候选音乐和未匹配歌名")
+    library = commands.add_parser("music-list", help="整理本地曲库或比较两首歌")
+    library.add_argument(
+        "--compare",
+        nargs="+",
+        metavar="ID",
+        help="分析已登记曲目，按输入顺序比较相邻两首",
+    )
     preview = commands.add_parser("music-preview", help="在已审原声粗剪上试听配乐")
     preview.add_argument(
         "--order", type=int, nargs="+", help="按配乐表段号试排，从 1 开始"
@@ -75,9 +81,7 @@ def main():
     cmd.add_argument("id")
     cmd.add_argument("file", type=Path)
     cmd.add_argument("--translation", action="store_true")
-    commands.add_parser("beats", help="分析曲目，按输入顺序比较相邻两首").add_argument(
-        "id", nargs="+"
-    )
+    commands.add_parser("beats", help="可选 librosa 测拍").add_argument("id")
     cmd = commands.add_parser("check", help="检查镜头表，加 --mix 后也检查配乐字幕")
     cmd.add_argument("--mix", action="store_true")
     cmd.add_argument("--hdr", action="store_true", help="先检查 HDR 来源、曲线和编码器")
@@ -137,13 +141,13 @@ def main():
     if a.command == "inspect":
         return inspect_range(p, a.id, a.start, a.end, a.step)
     if a.command == "music-list":
-        return shortlist(p)
+        return music.compare(p, a.compare) if a.compare else shortlist(p)
     if a.command == "music-preview":
         return music_preview(p, a.order, a.rest)
     if a.command == "import-lyrics":
         return captions.import_lyrics(p, a.id, a.file, a.translation)
     if a.command == "beats":
-        return compare(p, a.id)
+        return music.analyze(p, a.id)
     if a.command == "check":
         tl, data, duration, cues, _ = plan(p, a.mix)
         result = {"seconds": duration, "report": "edit/checks.md"}

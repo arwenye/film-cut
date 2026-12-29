@@ -129,6 +129,11 @@ class frames_to_time:
 """,
         )
         self.assertTrue((p / self.cli("beats", key)["beats"]).is_file())
+        self.assertIn("至少两个", self.cli("music-list", "--compare", key, fail=True))
+        self.assertEqual(
+            self.cli("music-list", "--compare", key, key),
+            {"match": "edit/music-match.md"},
+        )
         write(
             p / "edit/timeline.json",
             {"shots": [{"id": shot, "in": 0, "dur": 1, "why": "test"}]},
