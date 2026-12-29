@@ -3,7 +3,7 @@
 import tempfile
 from pathlib import Path
 
-from . import config, media, trials, multicam
+from . import config, media, multicam, trials
 from .core import check, ff, num, read, stamp, write
 
 RATE = 4000

@@ -1,15 +1,15 @@
 """End-to-end colour tests use generated charts and test noise only."""
 
 import json
-import xml.etree.ElementTree as ET
-from fractions import Fraction
 import subprocess
 import sys
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
+from fractions import Fraction
 from pathlib import Path
 
-from filmcut import grading, resolve, continuity
+from filmcut import continuity, grading, resolve
 from filmcut.core import current, decision, digest, ff, init, probe, read, state, write
 from filmcut.media import scan
 from filmcut.render import render
