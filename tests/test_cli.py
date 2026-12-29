@@ -43,6 +43,27 @@ class Cli(unittest.TestCase):
         self.assertIsInstance(result, dict)
         return result
 
+    def test_exact_options_only_and_no_implicit_writes(self):
+        self.cli("config", "--track", "保留歌单")
+        before = self.cli("config")
+        state = read(self.p / "state.json")
+        for args in (
+            ("config", "--full", "essay"),
+            ("scan", str(self.p / "raw"), "--rep"),
+            ("scenes", "--marks", "sample.json", "--sa"),
+            ("transition", "preview", "1", "--shi", "-3"),
+            ("approve", "brief", "--not", "test"),
+        ):
+            with self.subTest(args=args):
+                error = self.cli(*args, fail=True)
+                self.assertIn("--help", error)
+        self.assertEqual(before, self.cli("config"))
+        self.assertEqual(state, read(self.p / "state.json"))
+        self.assertFalse((self.p / "hyperframes").exists())
+        self.assertTrue(
+            self.cli("config", "--full-preset", "essay", "--dry-run")["preview"]
+        )
+
     def test_preview_is_small_and_read_only(self):
         before = self.cli("config")
         result = self.cli("config", "--duration", "90s", "--dry-run")

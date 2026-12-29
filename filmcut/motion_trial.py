@@ -24,7 +24,7 @@ from .trials import load_trial
 
 def options(commands):
     sub = commands.add_parser(
-        "motion", help="试看片头、人物条和动态信息"
+        "motion", help="制作封面或在粗剪上试映动态包装"
     ).add_subparsers(dest="action", required=True)
     sub.add_parser("preview", help="在已审粗剪上试一份包装单").add_argument(
         "recipe", type=Path

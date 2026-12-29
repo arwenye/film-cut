@@ -26,7 +26,7 @@
 
 ## Codex 用的命令
 
-使用仓库的 [film-picture](../.agents/skills/film-picture/SKILL.md)，需要 [Python 3.11+、FFprobe 和带 lut3d、libx264 的 FFmpeg](workflow.md)。无需安装新的 Python 包、模型或在线调色服务。脚本在本地处理，若请模型看图，按项目隐私要求决定可提供哪些画面。
+先按同一场景分组，[确认 SDR 输入和基准机位](#怎样选基准)。缺标签先核实，Log 先转换。需要 [Python 3.11+、FFprobe 和带 lut3d、libx264 的 FFmpeg](workflow.md#在哪台电脑工作)。无需安装新的 Python 包、模型或在线调色服务。脚本在本地处理，若请模型看图，按项目隐私要求决定可提供哪些画面。
 
 以下在仓库根目录运行。Windows PowerShell 示例使用已初始化的工程。macOS 用 `P="projects/pilot"`，把 `py -3.12` 换成 `python3.12`，工程参数写成 `"$P"`。
 

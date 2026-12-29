@@ -16,7 +16,7 @@ from .trials import commit, context, load_trial, screen_context, set_layer, trim
 
 def options(commands):
     sub = commands.add_parser(
-        "transition", help="参考拆解、接点试听和个人转场库"
+        "transition", help="找接镜、移动切点、试剪与收藏转场"
     ).add_subparsers(dest="action", required=True)
     sub.add_parser("list", help="查看内置方式和个人配方")
     find = sub.add_parser("find", help="在剪辑单或分镜候选里试接两镜")

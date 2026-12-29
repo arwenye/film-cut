@@ -17,7 +17,7 @@ from .media import verify_source
 
 
 def options(commands):
-    cmd = commands.add_parser("scenes", help="自动分镜并推荐值得回看的片段")
+    cmd = commands.add_parser("scenes", help="分镜、选片、保存标记和查找看片记录")
     cmd.add_argument("ids", nargs="*", help="素材 ID，省略时分析已盘点的全部视频")
     action = cmd.add_mutually_exclusive_group()
     action.add_argument("--marks", type=Path, help="核对选片页导出的标记文件")

@@ -24,14 +24,18 @@ from .render import music_preview, render, window
 
 
 class Parser(argparse.ArgumentParser):
+    def __init__(self, *args, **kwargs):
+        # This parser is inherited by subcommands. --full must never reset a preset.
+        super().__init__(*args, allow_abbrev=False, **kwargs)
+
     def error(self, message):
-        raise ValueError(message)
+        raise ValueError(f"{message}。用 {self.prog} --help 核对完整参数")
 
 
 def main():
-    parser = Parser(description="Film Cut · 纪录片审片工作台")
-    parser.add_argument("project", type=Path, help="独立的影片工作目录")
-    commands = parser.add_subparsers(dest="command", required=True)
+    parser = Parser(prog="python -m filmcut", description="Film Cut · 纪录片审片工作台")
+    parser.add_argument("project", metavar="工程目录", type=Path)
+    commands = parser.add_subparsers(dest="command", metavar="命令", required=True)
     cmd = commands.add_parser("init", help="新建空项目")
     cmd.add_argument("--idea", default="")
     config.options(cmd)
@@ -52,7 +56,7 @@ def main():
     cmd = commands.add_parser("relink", help="外接硬盘换路径后保持 ID 并重连")
     cmd.add_argument("old")
     cmd.add_argument("new")
-    cmd = commands.add_parser("inspect", help="局部加密抽帧")
+    cmd = commands.add_parser("inspect", help="按原片起止秒和间隔抽帧")
     cmd.add_argument("id")
     for field in ("start", "end", "step"):
         cmd.add_argument(field, type=float)
@@ -85,18 +89,23 @@ def main():
     cmd.add_argument("id")
     cmd.add_argument("file", type=Path)
     cmd.add_argument("--translation", action="store_true")
-    commands.add_parser("beats", help="可选 librosa 测拍").add_argument("id")
+    commands.add_parser("beats", help="分析本地音乐的节拍、段落与和弦").add_argument(
+        "id"
+    )
     cmd = commands.add_parser("check", help="检查镜头表，或在选片时核对故事线索")
     cmd.add_argument(
         "--story", action="store_true", help="只核对构想和选片，不需要镜头表"
     )
-    cmd.add_argument("--mix", action="store_true")
+    cmd.add_argument("--mix", action="store_true", help="连同配乐、字幕和包装一起预检")
     cmd.add_argument("--hdr", action="store_true", help="先检查 HDR 来源、曲线和编码器")
     cmd = commands.add_parser("transcribe", help="可选 Whisper 识别粗剪原声")
     cmd.add_argument("--model", default="small")
     cmd.add_argument("--language", default="zh")
-    for name in ("approve", "reopen"):
-        cmd = commands.add_parser(name, help="记录导演通过或撤回的意见")
+    for name, help_text in (
+        ("approve", "记录导演对当前版本的明确通过意见"),
+        ("reopen", "撤回指定阶段及后续审核，保留旧输出"),
+    ):
+        cmd = commands.add_parser(name, help=help_text)
         cmd.add_argument("stage", choices=STAGES)
         cmd.add_argument("--note", required=True)
     cmd = commands.add_parser("preview", help="按影片起止秒试看完整声画，不改工程")
@@ -196,7 +205,9 @@ def main():
             allow=a.allow or [],
             lock=a.lock or [],
         )
-    return decision(p, a.stage, a.note, a.command == "reopen")
+    if a.command in ("approve", "reopen"):
+        return decision(p, a.stage, a.note, a.command == "reopen")
+    raise ValueError(f"未处理的命令 {a.command}")
 
 
 if __name__ == "__main__":

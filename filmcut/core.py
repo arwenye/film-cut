@@ -129,7 +129,6 @@ def init(p, idea, cfg=None):
         "music",
         "edit",
         "edit/lyrics",
-        "hyperframes",
         "renders",
         "logs",
         "history",

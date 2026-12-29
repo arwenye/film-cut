@@ -20,7 +20,7 @@
 
 ## Codex 操作顺序
 
-在仓库根目录执行。以下为 Windows PowerShell 示例，Mac 使用 `python3.12` 和 `P="projects/pilot"`。
+先在本地准备交接单。实际导入前[核对目标项目](#在连接硬盘的电脑上使用)，只选一种导入方式。导演另行明确要求时才[按切点排轨](#让-codex-按切点排入时间线)。以下为仓库根目录的 Windows PowerShell 示例，Mac 使用 `python3.12` 和 `P="projects/pilot"`。
 
 ```powershell
 $P = "projects/pilot"
