@@ -187,6 +187,25 @@ class Transitions(unittest.TestCase):
         write(p / "edit/subtitles.srt", "")
         self.assertIn("重新预览", self.cli("apply", r["trial"], fail=True))
 
+    def test_roll_uses_master_and_restores_only_the_reviewed_edit(self):
+        shots = self.scene()
+        tl = {"shots": shots, "protect": [[0.75, 1.25]]}
+        write(self.tl, tl)
+        self.assertIn("保护区", self.cli("preview", "1", "--shift", "-5", fail=True))
+        shots[1].update(audio_id=shots[0]["id"], audio_in=2)
+        write(self.tl, tl)
+        self.assertIn("移出", self.cli("preview", "1", "--shift", "26", fail=True))
+        r = self.cli("preview", "1", "--shift", "-5", "--effect", "fade")
+        self.assertEqual(read(self.tl), tl)
+        self.cli("apply", r["trial"])
+        new = read(self.tl)["shots"]
+        self.assertEqual([x["dur"] for x in new], [0.8, 1.2, 1])
+        self.assertEqual(new[0]["transition"]["to"], [shots[1]["id"], 0.8])
+        self.assertEqual(new[1]["audio_in"], 1.8)
+        self.assertEqual(new[2], shots[2])
+        self.cli("restore", r["trial"])
+        self.assertEqual(read(self.tl), tl)
+
     def test_direction_and_ambiguous_reference(self):
         # Alternating stripes distinguish a moving picture from a stationary wipe.
         a = bytes(20 + ((x // 8) % 2) * 55 for x in range(256) for _ in range(3))

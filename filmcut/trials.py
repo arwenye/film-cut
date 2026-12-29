@@ -19,7 +19,20 @@ def screen_context(p):
     return data_hash(hashes)
 
 
+TRIM_KEYS = ("in", "dur", "audio_in", "transition")
+
+
+def trim_fields(shot):
+    return {k: shot[k] for k in TRIM_KEYS if k in shot}
+
+
 def set_layer(shot, field, layer, validate):
+    if field == "trim":
+        check(set(layer) <= set(TRIM_KEYS), "局部精剪字段异常")
+        for key in TRIM_KEYS:
+            shot.pop(key, None)
+        shot.update(layer)
+        return
     if field == "sync":
         if layer is None:
             shot.pop("sync", None)
@@ -45,6 +58,8 @@ def load_trial(p, field, trial):
 def commit(p, field, trial, stage, validate):
     trial_data = load_trial(p, field, trial)
     variants = trial_data["variants"]
+    if field == "transition" and trial_data.get("trim"):
+        field = "trim"
     if "screen" in trial_data and stage != "before":
         check(
             screen_context(p) == trial_data["screen"],
@@ -59,7 +74,7 @@ def commit(p, field, trial, stage, validate):
     for number, choices in variants.items():
         check(1 <= int(number) <= len(tl["shots"]), "镜头数量已变，请重新预览")
         shot = tl["shots"][int(number) - 1]
-        actual = shot.get(field)
+        actual = trim_fields(shot) if field == "trim" else shot.get(field)
         if field == "sync":
             actual = {
                 k: shot[k] for k in ("audio_id", "sync", "audio_in") if k in shot
@@ -76,7 +91,7 @@ def commit(p, field, trial, stage, validate):
         return {"changed": 0}
     for number, choices in variants.items():
         set_layer(tl["shots"][int(number) - 1], field, choices[stage], validate)
-    if field == "sync":
+    if field in ("sync", "trim"):
         from .edit import plan
 
         plan(p, trial=deepcopy(tl))

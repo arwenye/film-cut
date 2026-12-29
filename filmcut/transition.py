@@ -11,7 +11,7 @@ from .edit import plan
 from .media import VIDEO
 from .render import segment
 from .render import window as render_window
-from .trials import commit, context, load_trial, screen_context, set_layer
+from .trials import commit, context, load_trial, screen_context, set_layer, trim_fields
 
 
 def options(commands):
@@ -27,6 +27,12 @@ def options(commands):
     preview.add_argument("after", type=int, help="在第几个镜头之后，从 1 开始")
     preview.add_argument(
         "--full", action="store_true", help="带配乐、独立音轨、包装和字幕对照"
+    )
+    preview.add_argument(
+        "--shift",
+        type=int,
+        default=0,
+        help="滚动修剪帧数，负数提前，正数延后，含完整声画",
     )
     preview.add_argument("--preset", help="使用个人转场库中的名字")
     save = sub.add_parser("save", help="以新名字收藏参数，不保存素材")
@@ -255,6 +261,34 @@ def excerpt(p, folder, tl, cfg, after, name, window):
     return left["dur"]
 
 
+def roll(p, tl, cfg, i, shift):
+    """Move a boundary on the same clock. Preserve sync anchors and total duration."""
+    verified, _, _, _, protect = plan(p, cfg=cfg, trial=copy.deepcopy(tl))
+    fps = verified["fps"]
+    a, b = verified["shots"][i - 1 : i + 1]
+    delta = shift / fps
+    pos = round(sum(x["dur"] for x in tl["shots"][:i]) * fps) / fps
+    lo, hi = sorted((pos, pos + delta))
+    if any(l < hi and r > lo for l, r in protect):
+        ka, ta = joins.sound(a)
+        kb, tb = joins.sound(b)
+        check(
+            ka == kb
+            and abs(ta + a["dur"] - tb) < 1e-6
+            and a.get("db", 0) == b.get("db", 0)
+            and not joins.at(a)["audio_seconds"],
+            "移动切点会改变保护区主声，请保留原切点或对齐连续主声",
+        )
+    left, right = tl["shots"][i - 1 : i + 1]
+    left["dur"] = (round(a["dur"] * fps) + shift) / fps
+    right["dur"] = (round(b["dur"] * fps) - shift) / fps
+    check(min(left["dur"], right["dur"]) >= 0.04, "切点移出相邻镜头，请减少帧数")
+    for k in ("in", "audio_in"):
+        if k in right:
+            right[k] = round(right[k] + delta, 9)
+    return delta
+
+
 def preview(p, folder, a, library):
     cfg = config.project(p)
     path = p / "edit/timeline.json"
@@ -276,18 +310,33 @@ def preview(p, folder, a, library):
         if value == joins.CUT
         else {"to": [right["id"], right["in"]], "recipe": value}
     )
-    check(old != new, "接点没有变化，保留当前版即可")
+    check(a.shift or old != new, "接点没有变化，保留当前版即可")
     proposal = copy.deepcopy(tl)
+    delta = 0
+    if a.shift:
+        a.full = True
+        delta = roll(p, proposal, cfg, i, a.shift)
+        if new:
+            new["to"][1] = proposal["shots"][i]["in"]
     set_layer(proposal["shots"][i - 1], "transition", new, joins.validate)
     window = (
         4 if max(joins.at(left)["audio_seconds"], value["audio_seconds"]) >= 2.99 else 3
     )
     time = sum(s["dur"] for s in tl["shots"][:i])
     trial = {"context": binding, "variants": {str(i): {"before": old, "after": new}}}
+    if a.shift:
+        trial["trim"] = True
+        trial["variants"] = {
+            str(j + 1): {
+                "before": trim_fields(tl["shots"][j]),
+                "after": trim_fields(proposal["shots"][j]),
+            }
+            for j in (i - 1, i)
+        }
     if a.full:
         trial["screen"] = screen_context(p)
-        start = max(0, time - window)
-        end = min(sum(s["dur"] for s in tl["shots"]), time + window)
+        start = max(0, time + min(0, delta) - window)
+        end = min(sum(s["dur"] for s in tl["shots"]), time + max(0, delta) + window)
         cut = time - start
         for name, version in (("before", tl), ("after", proposal)):
             render_window(p, folder, version, cfg, start, end, name + ".mp4")
@@ -317,6 +366,8 @@ def preview(p, folder, a, library):
         "fps": cfg["fps"],
         "labels": [label(joins.at(left)), label(value)],
     }
+    if a.shift:
+        payload["labels"][1] += f" · {a.shift:+} 帧"
     html = Path(__file__).with_name("transition.html").read_text(encoding="utf8")
     write(
         folder / "index.html",
