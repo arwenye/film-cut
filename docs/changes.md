@@ -2,6 +2,10 @@
 
 [云端开发手册](https://chatgpt.com/space/page_d6b828a3a68c81919c10e75c5e000dac) 汇总功能、决策与使用方法。合并状态以各条记录链接的 GitHub 页面为准。
 
+## 2026-12-30 · [PR #23](https://github.com/arwenye/film-cut/pull/23) · 按阅读目的整理文档
+
+原入口难找。[首页](../README.md)按任务分流到[导演手册](guide.md)、[项目白皮书](whitepaper.md)和[开发手册](roadmap.md)。导演手册先给三句可用示例，细节按需查。核对链接、两张图和合成片试跑。仅改文档。
+
 ## 2026-12-30 · [PR #22](https://github.com/arwenye/film-cut/pull/22) · 给画面和故事留时间
 
 - **问题**　移动切点会缩短另一镜。换场时即使多留了反应，也可能挤掉观众认出新地方的时间。
