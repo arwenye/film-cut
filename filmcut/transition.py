@@ -38,6 +38,19 @@ def options(commands):
         default=0,
         help="滚动修剪帧数，负数提前，正数延后，含完整声画",
     )
+    extra = preview.add_mutually_exclusive_group()
+    extra.add_argument(
+        "--extend",
+        type=float,
+        metavar="SECONDS",
+        help="多留前镜的实拍和原声，按秒取整帧，后续整体顺延",
+    )
+    extra.add_argument(
+        "--lead-in",
+        type=float,
+        metavar="SECONDS",
+        help="在下一镜开头补回实拍和原声，按秒取整帧，后续整体顺延",
+    )
     preview.add_argument("--preset", help="使用个人转场库中的名字")
     save = sub.add_parser("save", help="以新名字收藏参数，不保存素材")
     save.add_argument("name")
@@ -273,11 +286,30 @@ def preview(p, folder, a, library):
     cfg = config.project(p)
     path = p / "edit/timeline.json"
     tl = read(path)
-    binding = context(p, tl, cfg)
     i = a.after
     check(
         1 <= i < len(tl["shots"]), "请指定两个相邻镜头间的接点，例如 1 表示第 1 镜之后"
     )
+    if a.extend is not None or a.lead_in is not None:
+        from . import ripple
+
+        check(
+            not a.shift
+            and all(
+                x is None
+                for x in (a.preset, a.effect, a.seconds, a.sound, a.audio_seconds)
+            ),
+            "延长镜头请单独使用 --extend 或 --lead-in，移动切点或换效果请分开预览",
+        )
+        head = a.lead_in is not None
+        return comparison(
+            p,
+            folder,
+            ripple.preview(
+                p, folder, tl, cfg, i, a.lead_in if head else a.extend, head
+            ),
+        )
+    binding = context(p, tl, cfg)
     left, right = tl["shots"][i - 1 : i + 1]
     if "still_frame" in left or "still_frame" in right:
         a.full = True
@@ -397,7 +429,8 @@ def transition(p, a):
             "请给转场取未使用的名字，限 48 字",
         )
         if a.trial:
-            variants = load_trial(p, "transition", a.trial)["variants"]
+            variants = load_trial(p, "transition", a.trial).get("variants")
+            check(variants, "延长镜头取决于实拍余量，不能收藏为转场配方")
             check(len(variants) == 1, "转场试验应只有一个接点")
             saved = next(iter(variants.values()))["after"]
             check(saved, "全部硬切无需收藏")

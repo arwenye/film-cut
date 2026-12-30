@@ -55,18 +55,26 @@ if(data.end!==undefined){
  $('.times small:nth-child(2)').textContent='白线为静帧开始';$('#again').textContent='重看这一段';
  $('footer span').textContent='预览未改片。可以保留原版或按编号采纳。';
 }
+if(data.extra){
+ $('.times small:nth-child(2)').textContent='白线为当前版本的切点';
+ $('#tip').textContent='完整声画 · '+(data.head?'后镜补回 ':'前镜多留 ')+data.extra.toFixed(3)+' 秒，后续整体顺延。按 1、2 比较同一段内容。';
+ $('footer span').textContent='预览未改片。可以保留原版或按编号采纳。';
+}
+function marker(){return data.cut+(active===videos[1]&&!data.head?(data.extra||0):0)}
 function sync(){
  if(!Number.isFinite(active.duration))return;
  seek.max=active.duration;seek.value=active.currentTime;
- const frac=data.cut/active.duration;
+ const frac=marker()/active.duration;
  $('#mark').style.left='calc('+(100*frac)+'% + '+(8-16*frac)+'px)';
- $('output').textContent=(active.currentTime-data.cut>=0?'+':'')+(active.currentTime-data.cut).toFixed(3)+' s';
+ $('output').textContent=(active.currentTime-marker()>=0?'+':'')+(active.currentTime-marker()).toFixed(3)+' s';
  $('#play').textContent=active.paused?'播放':'暂停';
 }
 function play(){active.play().catch(()=>sync())}
 function swap(i){
  if(active===videos[i])return;
- const t=active.currentTime,resume=!active.paused;
+ let t=active.currentTime;
+ const resume=!active.paused;
+ if(data.extra && t>=data.cut)t=i?t+data.extra:Math.max(data.cut,t-data.extra);
  active.pause();active.hidden=true;
  active=videos[i];active.hidden=false;active.currentTime=t;
  buttons.forEach((b,k)=>b.setAttribute('aria-pressed',k===i));sync();if(resume)play();
