@@ -7,12 +7,12 @@ from . import (
     captions,
     chatcut,
     color,
+    compare,
     config,
     delivery,
     motion_trial,
     music,
     revision,
-    compare,
     scenes,
     still,
     sync,
@@ -137,44 +137,23 @@ def main():
     handoff.add_argument(
         "--sync", metavar="预览编号", help="加入本次同步预览中未选用的机位"
     )
-    sync.options(commands)
-    compare.options(commands)
-    scenes.options(commands)
-    color.options(commands)
-    transition.options(commands)
-    still.options(commands)
-    motion_trial.options(commands)
-    chatcut.options(commands)
+    for tool in (sync, compare, scenes, color, transition, still, motion_trial, chatcut):
+        tool.options(commands)
     a = parser.parse_args()
     p = a.project.expanduser().resolve()
-    if a.command != "init":
-        state(p)
     if a.command == "init":
         return init(p, a.idea, config.resolve(a))
+    state(p)
+    if hasattr(a, "handler"):
+        return a.handler(p, a)
     if a.command == "config":
         if len(sys.argv) == 3:
             return config.project(p)
         return configure(p, config.resolve(a, p), a.dry_run)
-    if a.command == "chatcut":
-        return chatcut.execute(p, a)
     if a.command == "resolve":
         from .resolve_edit import deliver
 
         return deliver(p, a.uhd, a.sync)
-    if a.command == "motion":
-        return motion_trial.execute(p, a)
-    if a.command == "transition":
-        return transition.transition(p, a)
-    if a.command == "still":
-        return still.execute(p, a)
-    if a.command == "color":
-        return color.color(p, a)
-    if a.command == "sync":
-        return sync.execute(p, a)
-    if a.command == "sources":
-        return compare.execute(p, a)
-    if a.command == "scenes":
-        return scenes.execute(p, a)
     if a.command == "scan":
         return scan(p, a.roots, not a.fast, replace=a.replace, dry_run=a.dry_run)
     if a.command == "status":

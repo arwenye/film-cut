@@ -108,7 +108,7 @@ main:has(#meta[open]) .source{display:block}
 </aside></div>
 </main>
 <script>
-const {shots,version,summary,intent,audition,spec,warnings,subtitles=[],joins=[],moments=[]}=__PAYLOAD__;
+const {shots,version,summary,intent,audition,spec,warnings,subtitles=[],joins=[],moments=[]}=__DATA__;
 const $=s=>document.querySelector(s), video=$('video'), input=$('form input'), notes=[];
 $('#version').textContent=version+'　'+summary;
 $('#stage').textContent=version.endsWith('-rough')?'原声粗剪':version.endsWith('-screen')?'声画审片':'成片 · 待通看';

@@ -1,8 +1,6 @@
 """Whole-film scoring and field sound tests use synthetic noise and silent frames."""
 
-import json
 import subprocess
-import sys
 import tempfile
 import unittest
 from array import array
@@ -15,6 +13,7 @@ from filmcut.library import shortlist
 from filmcut.media import scan
 from filmcut.music_scoring import bridge_gaps, score
 from filmcut.render import music_preview, render
+from tests import run_cli
 
 
 def phase(end, music=None, intensity=3, **extra):
@@ -249,21 +248,7 @@ class FilmScore(unittest.TestCase):
         write(p / "cache/arc.json", arc)
         with self.assertRaisesRegex(ValueError, "单独"):
             music_preview(p, rests=[(0, 2)], arc="cache/arc.json")
-        result = json.loads(
-            subprocess.check_output(
-                [
-                    sys.executable,
-                    "-m",
-                    "filmcut",
-                    str(p),
-                    "music-preview",
-                    "--plan",
-                    "cache/arc.json",
-                ],
-                text=True,
-                encoding="utf8",
-            )
-        )
+        result = run_cli(self, p, "music-preview", "--plan", "cache/arc.json")
         self.assertTrue(result["changed"])
         folder = (p / result["review"]).parent
         self.assertEqual(read(folder / "plan.json"), arc)

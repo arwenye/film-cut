@@ -1,13 +1,12 @@
 """Compare all catalog pictures locally, including sources without notes."""
 
-import json
 import re
 from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
 
 from . import media, scene_notes
-from .core import check, data_hash, read, stamp, write
+from .core import check, data_hash, read, stamp, write, write_page
 
 # Recognize companion files for accounting only. They are not scan inputs.
 EXTRA = {".arw", ".dng", ".cr2", ".cr3", ".nef", ".raf", ".orf", ".insv", ".insp"}
@@ -15,6 +14,7 @@ EXTRA = {".arw", ".dng", ".cr2", ".cr3", ".nef", ".raf", ".orf", ".insv", ".insp
 
 def options(commands):
     cmd = commands.add_parser("sources", help="全库对照画面，不修改选片")
+    cmd.set_defaults(handler=execute)
     cmd.add_argument("--discover", type=Path, action="append", help="另查目录里的漏登文件")
     cmd.add_argument("--frames", action="store_true", help="本机生成小图，含未标注素材")
     cmd.add_argument("--exclude", action="append", default=[], help="不抽帧的素材 ID，可重复")
@@ -92,9 +92,7 @@ def thumbs(p, key, src):
 def collect(p, sources, excluded, frames):
     timeline = p / "edit/timeline.json"
     used = usage(read(timeline) if timeline.exists() else {})
-    notes = defaultdict(list)
-    for row in scene_notes.for_page(p, sources):
-        notes[row["id"]].append(row)
+    notes = Counter(row["id"] for row in scene_notes.for_page(p, sources))
     rows = []
     for key, src in sources.items():
         if src["kind"] not in ("image", "video"):
@@ -117,7 +115,7 @@ def collect(p, sources, excluded, frames):
             "kind": src["kind"],
             "day": day(src),
             "refs": sorted(used[key]),
-            "notes": len(notes[key]) if valid else None,
+            "notes": notes[key] if valid else None,
             "status": "抽帧不全" if failed else status,
             "images": images,
             "failed": failed,
@@ -143,8 +141,7 @@ def execute(p, args):
     out = p / "cache" / ("sources-" + stamp())
     report = {"counts": counts, "rows": rows, "outside": extra}
     write(out / "index.json", report)
-    payload = json.dumps(report, ensure_ascii=False).replace("<", "\\u003c")
-    write(out / "index.html", PAGE.replace("__DATA__", payload))
+    write_page(out / "index.html", PAGE, report)
     return {**counts, "sources": (out / "index.html").relative_to(p).as_posix()}
 
 

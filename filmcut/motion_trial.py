@@ -11,21 +11,23 @@ from .core import (
     data_hash,
     digest,
     ff,
+    html_template,
     input_hashes,
     num,
     read,
     stamp,
     state,
     write,
+    write_page,
 )
 from .edit import plan
 from .trials import load_trial
 
 
 def options(commands):
-    sub = commands.add_parser(
-        "motion", help="制作封面或在粗剪上试映动态包装"
-    ).add_subparsers(dest="action", required=True)
+    cmd = commands.add_parser("motion", help="制作封面或在粗剪上试映动态包装")
+    cmd.set_defaults(handler=execute)
+    sub = cmd.add_subparsers(dest="action", required=True)
     sub.add_parser("preview", help="在已审粗剪上试一份包装单").add_argument(
         "recipe", type=Path
     )
@@ -98,12 +100,11 @@ def preview(p, spec, before, ctx, tl, total, cues):
             ff(p, *args, cwd=folder)
     check(ctx == context(p), "试映时工程有改动，请重新预览")
     write(folder / "trial.json", {"before": before, "after": spec, "context": ctx})
-    page = Path(__file__).with_name("motion.html").read_text(encoding="utf8")
-    payload = json.dumps(
+    write_page(
+        folder / "review.html",
+        html_template("motion.html"),
         {"cards": cards, "notes": notes, "fps": fps, "trial": folder.name},
-        ensure_ascii=False,
-    ).replace("<", r"\u003c")
-    write(folder / "review.html", page.replace("__DATA__", payload))
+    )
     return {
         "trial": folder.name,
         "review": (folder / "review.html").relative_to(p).as_posix(),

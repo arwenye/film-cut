@@ -1,12 +1,11 @@
 """A/B a single picture or sound edit. Personal recipes contain no media or code."""
 
 import copy
-import json
 from itertools import pairwise
 from pathlib import Path
 
 from . import config, delivery, joins, pairs
-from .core import check, ff, probe, read, stamp, write
+from .core import check, ff, html_template, probe, read, stamp, write, write_page
 from .edit import plan
 from .media import VIDEO
 from .render import segment
@@ -15,9 +14,9 @@ from .trials import commit, context, load_trial, screen_context, set_layer, trim
 
 
 def options(commands):
-    sub = commands.add_parser(
-        "transition", help="找接镜、移动切点、试剪与收藏转场"
-    ).add_subparsers(dest="action", required=True)
+    cmd = commands.add_parser("transition", help="找接镜、移动切点、试剪与收藏转场")
+    cmd.set_defaults(handler=transition)
+    sub = cmd.add_subparsers(dest="action", required=True)
     sub.add_parser("list", help="查看内置方式和个人配方")
     find = sub.add_parser("find", help="在剪辑单或分镜候选里试接两镜")
     find.add_argument("--scenes", help="选片页版本编号，按推荐片段顺序")
@@ -386,13 +385,7 @@ def preview(p, folder, a, library):
 
 
 def comparison(p, folder, payload):
-    html = Path(__file__).with_name("transition.html").read_text(encoding="utf8")
-    write(
-        folder / "index.html",
-        html.replace(
-            "__TRIAL__", json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
-        ),
-    )
+    write_page(folder / "index.html", html_template("transition.html"), payload)
     return {
         "review": (folder / "index.html").relative_to(p).as_posix(),
         "trial": folder.name,

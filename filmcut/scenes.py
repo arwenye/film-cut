@@ -12,7 +12,18 @@ from typing import NamedTuple
 from urllib.parse import quote
 
 from . import config, delivery, scene_notes
-from .core import check, data_hash, digest, ff, num, read, stamp, write
+from .core import (
+    check,
+    data_hash,
+    digest,
+    ff,
+    html_template,
+    num,
+    read,
+    stamp,
+    write,
+    write_page,
+)
 from .media import verify_source
 
 # These labels explain the selection window, not the reason for a cut.
@@ -24,6 +35,7 @@ PICK_LABELS = {RISE, FALL, SETTLE, MOVE, STILL, WATCH}
 
 def options(commands):
     cmd = commands.add_parser("scenes", help="分镜、选片、保存标记和查找看片记录")
+    cmd.set_defaults(handler=execute)
     cmd.add_argument("ids", nargs="*", help="素材 ID，省略时分析已盘点的全部视频")
     action = cmd.add_mutually_exclusive_group()
     action.add_argument("--marks", type=Path, help="核对选片页导出的标记文件")
@@ -547,9 +559,7 @@ def execute(p, args):
             if path.is_relative_to(p)
             else path.as_uri()
         )
-    template = Path(__file__).with_name("scenes.html").read_text(encoding="utf8")
-    payload = json.dumps(report, ensure_ascii=False).replace("<", "\\u003c")
-    write(folder / "index.html", template.replace("__SCENES__", payload))
+    write_page(folder / "index.html", html_template("scenes.html"), report)
     summary = {
         "videos": len(sources),
         "scenes": len(scenes),

@@ -143,9 +143,8 @@ def inspect_range(p, key, start, end, step):
     return {"frames": folder.relative_to(p).as_posix()}
 
 
-def record(p, path):
-    info = probe(p, path)
-    v = next(
+def video_stream(info):
+    return next(
         (
             s
             for s in info["streams"]
@@ -154,6 +153,11 @@ def record(p, path):
         ),
         {},
     )
+
+
+def record(p, path):
+    info = probe(p, path)
+    v = video_stream(info)
     a = next((s for s in info["streams"] if s["codec_type"] == "audio"), {})
     kind = "image" if path.suffix.lower() in IMAGE else "video" if v else "audio"
     check(v or a, "无音视频流")

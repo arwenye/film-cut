@@ -225,10 +225,10 @@ class Workflow(unittest.TestCase):
         decision(p, "screen", "simulated")
         render(p, "final")
         out = p / state(p)["renders"]["final"]["file"]
-        print((out.parent / "report.md").read_text(encoding="utf8"))
+        self.assertTrue((out.parent / "report.md").read_text(encoding="utf8").strip())
         self.assertTrue(out.is_file())
         page = (out.parent / "review.html").read_text(encoding="utf8")
-        self.assertNotIn("__PAYLOAD__", page)
+        self.assertNotIn("__DATA__", page)
         self.assertIn("接镜与呼吸", page)
         self.assertIn("硬切 · 主声", page)
         self.assertIn(

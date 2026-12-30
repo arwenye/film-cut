@@ -1,8 +1,5 @@
 """Exercise real decoded differences and intentional out-of-scope changes."""
 
-import json
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,6 +8,7 @@ from unittest.mock import patch
 from filmcut import render, revision
 from filmcut.core import decision, ff, init, read, state, write
 from filmcut.media import scan
+from tests import run_cli
 
 
 class Revision(unittest.TestCase):
@@ -45,15 +43,7 @@ class Revision(unittest.TestCase):
         self.base = Path(render.render(p, "rough")["review"]).parent.name
 
     def cli(self, *args):
-        r = subprocess.run(
-            [sys.executable, "-m", "filmcut", self.p, *args],
-            check=False,
-            capture_output=True,
-            encoding="utf8",
-        )
-        self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(len(r.stdout.splitlines()), 1)
-        return json.loads(r.stdout)
+        return run_cli(self, self.p, *args)
 
     def test_exact_scope_and_frame_ranges(self):
         p = self.p
