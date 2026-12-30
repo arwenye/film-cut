@@ -173,7 +173,7 @@ py -3.12 -m filmcut $P status --notes "E:\审片\版本-notes.json"
 |---|---|---|
 |从原片查动作|inspect|素材 ID、原片起止秒和步长|
 |回看当前剪辑|preview|成片起止秒，含已有混音、字幕和包装|
-|比较改动前后|transition preview|前镜序号，从 1 开始。--shift 用帧数|
+|比较改动前后|transition preview|前镜序号，从 1 开始。移动切点用帧数，[增加片长](transitions.md#给画面和故事留时间)用秒数|
 |试色或检查跳色|color preview / color check|试色要参考素材，查跳色只看本片相邻镜头。见[调色](color.md)|
 |对齐多机位、选角度|sync preview / sync pick|同步预览编号与主声起止秒，见[同步选片](sync-revision.md#同步选片)|
 |试听配乐、试映包装|music-preview / motion preview|已审核的原声粗剪，按成片时间|

@@ -1,6 +1,30 @@
-# 待验证事项与项目管理
+# Film Cut 开发维护手册
 
-已上线的能力见 [使用入口](../README.md)，迭代历史见 [变更记录](changes.md)。以下事项待接上素材盘后验证。
+[首页](../README.md) · [项目白皮书](whitepaper.md) · [导演使用手册](guide.md)
+
+**先分清改动范围。** 只影响一部片的要求，改本片的[配置](config.md#全部配置项)或[剪辑单](timeline.md)，不提交到 Git。多部片都遇到的工具问题，先用合成工程复现，再按[迭代约定](#每次迭代)改仓库。
+
+## 从哪里改
+
+[系统架构图](whitepaper.md#系统架构图)说明分工。[项目约定](../AGENTS.md)管协作边界。整片或跨阶段任务从 film-cut 开始，单项任务直接进对应 Skill。Skill 只指向要读的小节，判断交给 Codex，固定操作和校验由 Python 负责。
+
+|要改的行为|先读哪个 Skill|从哪个文件跟进去|
+|---|---|---|
+|命令、配置和审核|[film-cut](../.agents/skills/film-cut/SKILL.md)|[命令入口](../filmcut/__main__.py) → [工程状态](../filmcut/core.py) 或 [配置](../filmcut/config.py)|
+|构思、镜头动机和节奏|[film-story](../.agents/skills/film-story/SKILL.md)|[编排方法](director.md#从选段到镜头表) · [镜头表预检](../filmcut/edit.py) · [复看提示](../filmcut/rhythm.py)|
+|盘点、分镜和看片记录|[film-ingest](../.agents/skills/film-ingest/SKILL.md)|[素材索引](../filmcut/media.py) · [分镜](../filmcut/scenes.py) · [记录](../filmcut/scene_notes.py)|
+|机位、色彩和接镜|[film-picture](../.agents/skills/film-picture/SKILL.md)|[同步](../filmcut/sync.py) · [试色](../filmcut/color.py) · [接点](../filmcut/transition.py) · [时长顺延](../filmcut/ripple.py)|
+|配乐和留白|[film-bgm](../.agents/skills/film-bgm/SKILL.md)|[曲目分析](../filmcut/music_analysis.py) · [编排](../filmcut/music_scoring.py) · [衔接](../filmcut/music_transition.py)|
+|转写和字幕|[film-dialogue](../.agents/skills/film-dialogue/SKILL.md)|[语音转写](../filmcut/edit.py) · [字幕排版](../filmcut/captions.py)|
+|审片、返修和导出|[film-deliver](../.agents/skills/film-deliver/SKILL.md)|[审片页](../filmcut/review.html) · [返修保护](../filmcut/revision.py) · [渲染](../filmcut/render.py) · [多轨交接](../filmcut/resolve_edit.py)|
+
+例如“这场太赶”由 Codex 看动作和余音、选择试剪位置。若多留一秒后字幕没跟上，先查时长顺延和[转场测试](../tests/test_transition.py)。如果只是新用户找不到入口，改导演手册即可。
+
+## 怎样验证
+
+- **文档**　从首页按任务走一遍，核对相对链接、Skill 指向的标题和示例命令。图用 GitHub 支持的 Mermaid 编写，改完要实际渲染。
+- **代码**　对照 [GitHub 检查环境](../.github/workflows/test.yml)准备 Python 3.12、NumPy、FFmpeg、中文字体和[包装依赖](motion.md#首次使用)。在仓库根运行 `python -m unittest discover -s tests -v`，解释器用已装依赖的版本。
+- **定位问题**　用[合成演示](../README.md#本地试用)复现。命令出错先查[本机日志](workflow.md#命令与排错)，版本不对先看[当前状态](workflow.md#续剪与意见核对)。涉及采纳或恢复时，检查原片不变、旧预览失效、备份可回退。测试通过不能代替导演看片。
 
 ## 接盘后的顺序
 
@@ -15,6 +39,10 @@
 ## 后续取舍
 
 先记录实拍遇到的问题，再决定是否需要代理缓存、分段再同步、OTIO 多轨交接或更多包装模板。暂不安排院线母版。
+
+## 设计参考
+
+[vlog-cut](https://github.com/hahadu4520/vlog-cut) 的分段审核和 [vlog-jianying-one-stop](https://github.com/iamcrisiloveyoutoo-commits/vlog-jianying-one-stop/blob/main/references/bgm-auto.md) 的无配乐版与对白保护提供了思路。运行无需安装这两个项目。
 
 ## 每次迭代
 
