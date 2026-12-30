@@ -57,6 +57,10 @@ def load_trial(p, field, trial):
 
 def commit(p, field, trial, stage, validate):
     trial_data = load_trial(p, field, trial)
+    if field == "transition" and "extend" in trial_data:
+        from . import ripple
+
+        return ripple.commit(p, trial, trial_data, stage)
     variants = trial_data["variants"]
     if field == "transition" and trial_data.get("trim"):
         field = "trim"

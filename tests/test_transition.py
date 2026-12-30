@@ -401,3 +401,142 @@ class Transitions(unittest.TestCase):
         other[1]["in"] = 0.7
         with self.assertRaisesRegex(ValueError, "右侧"):
             joins.inspect(other, read(self.p / "edit/catalog.json"), 25, [])
+
+    def test_extend_preserves_the_next_shot_and_moves_the_mix(self):
+        shots = self.scene()
+        p = self.p
+        ff(
+            p,
+            "-f",
+            "lavfi",
+            "-i",
+            "anoisesrc=d=3:seed=8:a=0.02:r=48000",
+            p / "raw/noise.wav",
+        )
+        scan(p, [], False)
+        key = next(
+            k for k, v in read(p / "edit/catalog.json").items() if v["kind"] == "audio"
+        )
+        cue = {
+            "id": key,
+            "in": 0.1,
+            "at": 1.0,
+            "dur": 1.5,
+            "db": -14,
+            "rights": "测试噪声",
+        }
+        write(p / "edit/music.json", {"cues": [cue]})
+        shots[0].update(audio_id=key, sync=[0.2, 0.4])
+        shots[2]["still_frame"] = {"at": 2.2, "dur": 0.4, "why": "测试"}
+        write(
+            self.tl,
+            {
+                "shots": shots,
+                "protect": [[0.7, 1], [1, 1.3]],
+                "layers": [{**cue, "role": "vo"}],
+            },
+        )
+        sub = p / "edit/subtitles.srt"
+        sub.write_bytes(
+            b"1\r\n00:00:00,100 --> 00:00:01,000\r\nA\r\n\r\n2\r\n00:00:01,000 --> 00:00:01,500\r\nB\r\n"
+        )
+        write(p / "edit/narration.srt", "1\n00:00:02,000 --> 00:00:02,700\nC\n")
+        prior = {f: digest(f) for f in (p / "edit").glob("*") if f.is_file()}
+        trial = self.cli("preview", "1", "--extend", "0.791")
+        folder = (p / trial["review"]).parent
+        self.assertEqual({f: digest(f) for f in prior}, prior)
+        self.assertEqual(len(frames(folder / "before.mp4")), 75)
+        proposed = frames(folder / "after.mp4")
+        self.assertEqual(len(proposed), 95)
+        self.assertGreater(proposed[44][0], 180)
+        self.assertGreater(proposed[45][2], 180)
+        self.assertGreater(proposed[69][2], 180)
+        self.assertGreater(proposed[70][1], 90)
+        id_ = trial["trial"]
+        self.assertEqual(self.cli("apply", id_)["review_from"], "edit")
+        self.assertEqual(self.cli("apply", id_), {"changed": 0})
+        new = read(self.tl)
+        self.assertEqual(new["shots"][0], {**shots[0], "dur": 1.8})
+        self.assertEqual(new["shots"][1], shots[1])
+        self.assertEqual(new["shots"][2]["still_frame"]["at"], 3)
+        self.assertEqual(new["protect"], [[0.7, 1], [1.8, 2.1]])
+        self.assertEqual(new["layers"][0]["at"], 1.8)
+        self.assertEqual(read(p / "edit/music.json")["cues"][0], {**cue, "at": 1.8})
+        self.assertIn("00:00:01,800 --> 00:00:02,300", sub.read_text())
+        self.assertIn("00:00:02,800", (p / "edit/narration.srt").read_text())
+        self.cli("restore", id_)
+        self.assertEqual({f: digest(f) for f in prior}, prior)
+        write(sub, "")
+        self.assertIn("已变", self.cli("apply", id_, fail=True))
+        self.assertEqual(digest(self.tl), prior[self.tl])
+
+    def test_extend_refuses_ambiguous_spans_and_missing_handles(self):
+        shots = self.scene()
+
+        def rejected(why, *params):
+            self.assertIn(
+                why,
+                self.cli("preview", "1", "--extend", *(params or ["0.4"]), fail=True),
+            )
+
+        rejected("余量", "1.2")
+        rejected("单独", "0.4", "--shift", "1")
+        rejected("至少一帧", "0")
+        write(self.tl, {"shots": shots, "protect": [[0.7, 1.5]]})
+        rejected("保护区")
+        write(self.tl, {"shots": shots})
+        sub = self.p / "edit/subtitles.srt"
+        write(sub, "1\n00:00:00,700 --> 00:00:01,200\nA\n")
+        rejected("字幕")
+        write(sub, "")
+        write(
+            self.p / "edit/music.json",
+            {"cues": [{"id": "test", "at": 0.2, "dur": 1.6}]},
+        )
+        rejected("配乐")
+        write(self.p / "edit/music.json", {"cues": []})
+        shots[1].update(audio_id=shots[0]["id"], audio_in=2)
+        write(self.tl, {"shots": shots})
+        rejected("重放")
+        shots[0].update(audio_id=shots[2]["id"], audio_in=1.9)
+        write(self.tl, {"shots": shots})
+        rejected("主声余量")
+
+    def test_extend_shifts_card_on_the_film_clock(self):
+        from filmcut.ripple import extend
+
+        self.scene()
+        p = self.p
+        card = {"at": 1, "dur": 1, "kind": "title", "title": "sample"}
+        write(p / "edit/motion.json", {"cards": [card]})
+        result = extend(p, read(self.tl), config.project(p), 1, 0.41)[0]
+        self.assertEqual(result["edit/motion.json"]["cards"][0], {**card, "at": 1.4})
+        write(p / "edit/motion.json", {"cards": [{**card, "at": 0.5}]})
+        with self.assertRaisesRegex(ValueError, "包装"):
+            extend(p, read(self.tl), config.project(p), 1, 0.4)
+
+    def test_lead_in_keeps_original_action_and_sync(self):
+        from filmcut import ripple
+
+        shots = self.scene()
+        shots[0]["transition"] = {
+            "to": [shots[1]["id"], 1],
+            "recipe": {**joins.CUT, "effect": "black", "seconds": 0.32},
+        }
+        shots[1].update(audio_id=shots[2]["id"], sync=[0.2, 0.4])
+        write(self.tl, {"shots": shots})
+        trial = self.cli("preview", "1", "--lead-in", "0.6")
+        self.cli("apply", trial["trial"])
+        new = read(self.tl)["shots"]
+        self.assertEqual(new[0]["dur"], 1)
+        self.assertEqual(new[0]["transition"]["to"][1], 0.4)
+        self.assertEqual(new[1], {**shots[1], "in": 0.4, "dur": 1.6})
+        self.assertEqual(new[2], shots[2])
+        self.cli("restore", trial["trial"])
+        self.assertEqual(read(self.tl)["shots"], shots)
+        shots[1].pop("sync")
+        shots[1]["audio_in"] = 0.8
+        changed = ripple.extend(
+            self.p, {"shots": shots}, config.project(self.p), 1, 0.6, True
+        )[0]
+        self.assertEqual(changed[ripple.TIMELINE]["shots"][1]["audio_in"], 0.2)
