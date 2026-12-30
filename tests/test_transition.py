@@ -1,10 +1,8 @@
 """Synthetic cameras, steady test noise and an isolated personal library."""
 
 import copy
-import json
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from array import array
@@ -15,6 +13,7 @@ from filmcut.core import current, decision, digest, ff, init, probe, read, state
 from filmcut.media import scan
 from filmcut.render import render, window
 from filmcut.transition import estimate
+from tests import run_cli
 
 
 def frames(path):
@@ -72,22 +71,8 @@ class Transitions(unittest.TestCase):
         self.tl = self.p / "edit/timeline.json"
 
     def cli(self, *args, fail=False, project=None):
-        result = subprocess.run(
-            [sys.executable, "-m", "filmcut", project or self.p, "transition", *args],
-            capture_output=True,
-            check=False,
-            encoding="utf8",
-            env={**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home)},
-        )
-        if fail:
-            self.assertNotEqual(result.returncode, 0)
-            self.assertFalse(result.stdout)
-            self.assertNotIn("Traceback", result.stderr)
-            return result.stderr
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(result.stderr)
-        self.assertEqual(len(result.stdout.splitlines()), 1)
-        return json.loads(result.stdout)
+        env = {**os.environ, "HOME": str(self.home), "USERPROFILE": str(self.home)}
+        return run_cli(self, project or self.p, "transition", *args, fail=fail, env=env)
 
     def scene(self):
         for i, c in enumerate(["red", "blue", "green"]):

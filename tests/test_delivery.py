@@ -1,8 +1,6 @@
 """End-to-end SDR, PQ and HLG exports from synthetic, known signal values."""
 
-import json
 import subprocess
-import sys
 import tempfile
 import unittest
 from array import array
@@ -14,6 +12,7 @@ from filmcut.edit import plan
 from filmcut.joins import CUT
 from filmcut.media import scan
 from filmcut.render import render
+from tests import run_cli
 
 
 class Delivery(unittest.TestCase):
@@ -24,21 +23,7 @@ class Delivery(unittest.TestCase):
         init(self.p, "画质测试")
 
     def cli(self, *args, fail=False):
-        result = subprocess.run(
-            [sys.executable, "-m", "filmcut", self.p, "render", *args],
-            capture_output=True,
-            check=False,
-            encoding="utf8",
-        )
-        if fail:
-            self.assertNotEqual(result.returncode, 0)
-            self.assertFalse(result.stdout)
-            self.assertNotIn("Traceback", result.stderr)
-            return result.stderr
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(result.stderr)
-        self.assertEqual(len(result.stdout.splitlines()), 1)
-        return json.loads(result.stdout)
+        return run_cli(self, self.p, "render", *args, fail=fail)
 
     def media(self, curve):
         p = self.p
@@ -109,11 +94,7 @@ class Delivery(unittest.TestCase):
         p = self.p
         self.media(curve)
         original = digest(p / "raw/0.mov")
-        preflight = json.loads(
-            subprocess.check_output(
-                [sys.executable, "-m", "filmcut", p, "check", "--hdr"]
-            )
-        )
+        preflight = run_cli(self, p, "check", "--hdr")
         self.assertEqual(preflight["hdr"], delivery.CURVES[curve])
         self.assertEqual(state(p)["approvals"], {})
         self.approve_fixture()

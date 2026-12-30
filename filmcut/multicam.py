@@ -1,12 +1,11 @@
 """One master clock, one local proxy. Cut decisions stay separate from the edit."""
 
-import json
 import math
 from copy import deepcopy
 from pathlib import Path
 
 from . import config, delivery, media, trials
-from .core import check, ff, num, probe, read, stamp, write
+from .core import check, ff, html_template, num, probe, read, stamp, write, write_page
 from .edit import plan
 
 
@@ -136,13 +135,7 @@ def pick(p, a):
     grid(p, folder, trial, data)
     verify(p, trial)
     write(folder / "trial.json", trial)
-    html = Path(__file__).with_name("multicam.html").read_text(encoding="utf8")
-    write(
-        folder / "index.html",
-        html.replace(
-            "__DATA__", json.dumps(trial, ensure_ascii=False).replace("<", r"\u003c")
-        ),
-    )
+    write_page(folder / "index.html", html_template("multicam.html"), trial)
     return {
         "review": (folder / "index.html").relative_to(p).as_posix(),
         "skipped": list(trial["skipped"]),

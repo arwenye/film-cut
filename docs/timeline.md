@@ -36,7 +36,7 @@
 {"id":"camA","in":5,"dur":4,"why":"把旧信递给父亲","still_frame":{"at":12,"dur":0.8,"why":"看清信封上的地址"}}
 ```
 
-按[故事需要](director.md#让静帧接过画面)选择下面一种。命令前加 `python -m filmcut 工程目录`，示例 ID 换成本片真实 ID。
+按[故事需要](director.md#让静帧接过画面)选择一种。
 
 ```text
 still preview 12 12.8 --why "看清信封上的地址"
@@ -73,9 +73,7 @@ still preview 12 12.8 --source 视频ID --in 7.4 --framing crop --why "认出开
 2. check --mix 生成 music-review.md。±120 ms 内的拍点可供[按帧试剪](music-captions.md#用音乐带出情绪)，避开保护声、可读取的对白与旁白 SRT 和歌曲交叠。建议不改时间线。SRT 只辅助提醒和试听，正式压低配乐仍按保护区。选段可重叠，自己设置相应淡入淡出。未指定淡入淡出默认 0。保护区前 180 ms 渐降，结束后 350 ms 恢复，衰减量沿用工程 duck_db 或单段覆写值。按成片时间控制，只压配乐。
 3. 混音使用立体声、48 kHz、峰值限幅。技术报告通过 FFmpeg ebur128 测量 LUFS 和真峰值。限幅不保证发行响度或编码后峰值达标。成片需按目标平台实测验收。
 
-## 配乐优先与字幕分轨
-
-[选曲与四轨字幕指南](music-captions.md) 列出歌单、目录、对话传参、LRC/SRT 导入、双语、位置及字体设置。bgm_first 在镜头表确认前校验音乐，粗剪另存 audition.mp4 供试听，原声版仍为转写依据。
+配乐优先的时间要求见[工作顺序](music-captions.md#选择工作顺序)，歌词导入见[四轨时间](music-captions.md#四轨字幕的时间)。
 
 ## 字幕与导出
 

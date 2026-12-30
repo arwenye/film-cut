@@ -10,9 +10,9 @@ RATE = 4000
 
 
 def options(commands):
-    sub = commands.add_parser(
-        "sync", help="按共同录音对齐机位、选片和导出草案"
-    ).add_subparsers(dest="action", required=True)
+    cmd = commands.add_parser("sync", help="按共同录音对齐机位、选片和导出草案")
+    cmd.set_defaults(handler=execute)
+    sub = cmd.add_subparsers(dest="action", required=True)
     preview = sub.add_parser("preview", help="测量主声与各机位的偏移和漂移")
     preview.add_argument("master", help="主声素材 ID")
     preview.add_argument("cameras", nargs="+", help="要对齐的视频 ID")

@@ -1,7 +1,6 @@
 """Settings, receipt compatibility, and FFmpeg output geometry."""
 
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,6 +22,7 @@ from filmcut.core import (
 from filmcut.edit import plan
 from filmcut.media import scan
 from filmcut.render import render, segment
+from tests import run_cli
 
 
 class ConfigTests(unittest.TestCase):
@@ -32,14 +32,8 @@ class ConfigTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.p = self.root / "试剪 project"
 
-    def cli(self, *args, ok=True):
-        result = subprocess.run(
-            [sys.executable, "-m", "filmcut", str(self.p), *args],
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(result.returncode == 0, ok, result.stderr)
-        return result.stdout
+    def cli(self, *args, fail=False):
+        return run_cli(self, self.p, *args, fail=fail)
 
     def test_defaults_and_reference_cover_every_setting(self):
         library = config.load(config.LIBRARY)
@@ -145,10 +139,10 @@ class ConfigTests(unittest.TestCase):
             {"style": ""},
         ):
             write(custom, cfg)
-            self.cli("init", "--config", str(custom), ok=False)
+            self.cli("init", "--config", str(custom), fail=True)
             self.assertFalse(self.p.exists())
-        self.cli("init", "--preset", "none", ok=False)
-        self.cli("init", "--duration", "nan", ok=False)
+        self.cli("init", "--preset", "none", fail=True)
+        self.cli("init", "--duration", "nan", fail=True)
         self.assertFalse(self.p.exists())
 
     def test_legacy(self):

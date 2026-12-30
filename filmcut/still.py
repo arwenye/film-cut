@@ -8,9 +8,9 @@ from .core import check, num, read, shot_edges, stamp, write
 
 
 def options(commands):
-    sub = commands.add_parser(
-        "still", help="让一张照片或视频帧短暂接过画面"
-    ).add_subparsers(dest="action", required=True)
+    cmd = commands.add_parser("still", help="让一张照片或视频帧短暂接过画面")
+    cmd.set_defaults(handler=execute)
+    sub = cmd.add_subparsers(dest="action", required=True)
     cmd = sub.add_parser("preview", help="按成片起止秒对照，省略素材时定住起始帧")
     cmd.add_argument("start", type=float)
     cmd.add_argument("end", type=float)

@@ -24,6 +24,7 @@ from .core import (
     digest,
     ff,
     files,
+    html_template,
     input_hashes,
     invalidate,
     num,
@@ -35,6 +36,7 @@ from .core import (
     stamp,
     state,
     write,
+    write_page,
 )
 from .edit import plan, validate_layer
 from .media import verify_source
@@ -527,9 +529,7 @@ def music_preview(p, order=None, rests=None, *, arc=None, ambience=None):
         and cfg == config.project(p),
         "工程已变，重新试听",
     )
-    template = Path(__file__).with_name("listen.html").read_text(encoding="utf8")
-    payload = json.dumps([files, points], ensure_ascii=False).replace("<", "\\u003c")
-    write(folder / "index.html", template.replace("__MUSIC__", payload))
+    write_page(folder / "index.html", html_template("listen.html"), [files, points])
     return {
         "review": (folder / "index.html").relative_to(p).as_posix(),
         "changed": changed or bool(extra),
@@ -871,25 +871,20 @@ def render(
             for pattern in ("*.srt", "*.ass"):
                 item["files"].update({x.name: digest(x) for x in folder.glob(pattern)})
     shots = tl["shots"]
-    payload = json.dumps(
-        {
-            "shots": [
-                dict(start=start, **{k: shot[k] for k in ("id", "in", "dur", "why")})
-                for shot, start in zip(shots, shot_edges(shots, fps))
-            ],
-            "version": folder.name,
-            "fps": fps,
-            **review,
-            "summary": config.describe(cfg),
-            "intent": {k: cfg[k] for k in config.TEXT if k in cfg},
-            "audition": audition,
-            "spec": spec,
-            "warnings": notes,
-            "subtitles": subtitles,
-        },
-        ensure_ascii=False,
-    ).replace("<", "\\u003c")
-    page = Path(__file__).with_name("review.html").read_text(encoding="utf8")
+    payload = {
+        "shots": [
+            dict(start=start, **{k: shot[k] for k in ("id", "in", "dur", "why")})
+            for shot, start in zip(shots, shot_edges(shots, fps))
+        ],
+        "version": folder.name,
+        **review,
+        "summary": config.describe(cfg),
+        "intent": {k: cfg[k] for k in config.TEXT if k in cfg},
+        "audition": audition,
+        "spec": spec,
+        "warnings": notes,
+        "subtitles": subtitles,
+    }
     if subtitles:
         # Reuse the assembled proxy, without exporting the unprocessed production audio.
         ff(
@@ -939,10 +934,8 @@ def render(
         )
         manifest["comparison"] = audit
     check(data_hash(state(p)) == original_state, "工程状态已改变，未登记本次渲染")
-    write(
-        folder / "review.html",
-        page.replace("__RATIO__", f"{w}/{h}").replace("__PAYLOAD__", payload),
-    )
+    page = html_template("review.html").replace("__RATIO__", f"{w}/{h}")
+    write_page(folder / "review.html", page, payload)
     write(folder / "manifest.json", manifest)
     write(p / "state.json", s)
     result = {

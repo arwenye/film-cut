@@ -1,8 +1,6 @@
 """Synthetic colour changes reveal the exact frame at both ends of a hold."""
 
-import json
 import subprocess
-import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -10,6 +8,7 @@ from pathlib import Path
 
 from filmcut import config, joins, media, render, resolve_edit, revision, still
 from filmcut.core import decision, ff, init, probe, read, state, write
+from tests import run_cli
 
 
 def decode(path, audio=False):
@@ -123,18 +122,7 @@ class Stills(unittest.TestCase):
         write(self.path, self.timeline)
 
     def cli(self, *args, fail=False):
-        job = subprocess.run(
-            [sys.executable, "-m", "filmcut", self.p, "still", *args],
-            capture_output=True,
-            check=False,
-            encoding="utf8",
-        )
-        if fail:
-            self.assertNotEqual(job.returncode, 0)
-            self.assertNotIn("Traceback", job.stderr)
-            return job.stderr
-        self.assertEqual(job.returncode, 0, job.stderr)
-        return json.loads(job.stdout)
+        return run_cli(self, self.p, "still", *args, fail=fail)
 
     def test_freeze_and_take_other_frame(self):
         self.scene()

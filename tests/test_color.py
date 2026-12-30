@@ -1,8 +1,6 @@
 """End-to-end colour tests use generated charts and test noise only."""
 
-import json
 import subprocess
-import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -13,6 +11,7 @@ from filmcut import continuity, grading, resolve
 from filmcut.core import current, decision, digest, ff, init, probe, read, state, write
 from filmcut.media import scan
 from filmcut.render import render
+from tests import run_cli
 
 CHART = "color=0x505050:s=320x180:r=25:d=1.5,drawbox=x=107:y=0:w=107:h=180:color=0x888888:t=fill,drawbox=x=214:y=0:w=106:h=180:color=0xbcbcbc:t=fill"
 
@@ -33,21 +32,7 @@ class Color(unittest.TestCase):
         self.ref = self.p / "references/参考图.png"
 
     def cli(self, *args, fail=False):
-        result = subprocess.run(
-            [sys.executable, "-m", "filmcut", self.p, "color", *args],
-            capture_output=True,
-            encoding="utf8",
-            check=False,
-        )
-        if fail:
-            self.assertNotEqual(result.returncode, 0)
-            self.assertFalse(result.stdout)
-            self.assertNotIn("Traceback", result.stderr)
-            return result.stderr
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse(result.stderr)
-        self.assertEqual(len(result.stdout.splitlines()), 1)
-        return json.loads(result.stdout)
+        return run_cli(self, self.p, "color", *args, fail=fail)
 
     def chart(self):
         ff(
@@ -130,6 +115,15 @@ class Color(unittest.TestCase):
         )
         for t in ("暗部", "高光", "红偏", "饱和度"):
             self.assertIn(t, flags)
+
+    def test_cover_art_is_not_a_video_clock(self):
+        cover = {"codec_type": "video", "disposition": {"attached_pic": 1}}
+        clip = {"codec_type": "video", "r_frame_rate": "25", "avg_frame_rate": "25"}
+        info = {"streams": [cover], "format": {}}
+        with self.assertRaisesRegex(ValueError, "可用画面"):
+            resolve.source_clock(info)
+        info["streams"].append(clip)
+        self.assertEqual(resolve.source_clock(info), (25, None, 0, False))
 
     def test_source_timecode(self):
         self.assertEqual(resolve.timecode("01:00:00;00", Fraction(30000, 1001)), 107892)
@@ -253,9 +247,7 @@ class Color(unittest.TestCase):
         self.assertEqual(state(p), receipts)
         self.assertEqual(read(self.timeline), before)
         self.assertEqual(current(p, state(p)), "rough")
-        self.assertNotIn(
-            "__COLOR__", (folder / "index.html").read_text(encoding="utf8")
-        )
+        self.assertNotIn("__DATA__", (folder / "index.html").read_text(encoding="utf8"))
 
         def sample(n, view):
             raw = decode(

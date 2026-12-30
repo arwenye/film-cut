@@ -1,9 +1,6 @@
 """Independent synthetic recordings. No network, music, or camera roll."""
 
 import importlib.util
-import json
-import subprocess
-import sys
 import tempfile
 import unittest
 import wave
@@ -13,6 +10,7 @@ from filmcut import sync
 from filmcut.core import ff, init, read, state, write
 from filmcut.edit import plan
 from filmcut.media import scan
+from tests import run_cli
 
 
 @unittest.skipUnless(importlib.util.find_spec("numpy"), "optional waveform analysis")
@@ -92,19 +90,7 @@ class Sync(unittest.TestCase):
         initial = state(p)
 
         def cli(*args, fail=False):
-            r = subprocess.run(
-                [sys.executable, "-m", "filmcut", p, "sync", *args],
-                check=False,
-                capture_output=True,
-                encoding="utf8",
-            )
-            if fail:
-                self.assertNotEqual(r.returncode, 0)
-                self.assertFalse(r.stdout)
-                return r.stderr
-            self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertEqual(len(r.stdout.splitlines()), 1)
-            return json.loads(r.stdout)
+            return run_cli(self, p, "sync", *args, fail=fail)
 
         result = cli("preview", master, a, b, c)
         self.assertEqual(state(p), initial)

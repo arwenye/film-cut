@@ -50,6 +50,16 @@ def write(path, value):
     tmp.replace(path)
 
 
+def html_template(name):
+    return Path(__file__).with_name(name).read_text(encoding="utf8")
+
+
+def write_page(path, template, data):
+    # A note or filename containing </script> must stay inside the data block.
+    payload = json.dumps(data, ensure_ascii=False).replace("<", r"\u003c")
+    write(path, template.replace("__DATA__", payload))
+
+
 def read(path):
     return json.loads(path.read_text(encoding="utf-8-sig"))
 

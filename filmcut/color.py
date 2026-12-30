@@ -1,18 +1,30 @@
 """Reference analysis and non-destructive trials, one lighting setup at a time."""
 
-import json
 from pathlib import Path
 
 from . import config, continuity, grading, resolve
-from .core import check, current, ff, num, probe, read, stamp, state, write
+from .core import (
+    check,
+    current,
+    ff,
+    html_template,
+    num,
+    probe,
+    read,
+    stamp,
+    state,
+    write,
+    write_page,
+)
 from .edit import plan, region
-from .media import IMAGE, VIDEO, catalog
+from .media import IMAGE, VIDEO, catalog, video_stream
 from .render import picture_filters
 from .trials import commit, context, set_layer
 
 
 def options(commands):
     cmd = commands.add_parser("color", help="分析参考、试色、检查跳色与交接 Resolve")
+    cmd.set_defaults(handler=color)
     modes = cmd.add_subparsers(dest="action", required=True)
     inspect = modes.add_parser("check", help="检查已调色的相邻镜头")
     inspect.add_argument("--cuts", nargs="+", type=int, help="只检查这些镜头之后的切点")
@@ -71,15 +83,7 @@ def inspect_source(p, path, confirmed, warnings):
         "请提供本地图片或视频文件",
     )
     info = probe(p, path)
-    stream = next(
-        (
-            s
-            for s in info["streams"]
-            if s["codec_type"] == "video"
-            and not s.get("disposition", {}).get("attached_pic")
-        ),
-        None,
-    )
+    stream = video_stream(info)
     check(stream, "文件缺少可用画面")
     transfer = stream.get("color_transfer")
     primaries = stream.get("color_primaries")
@@ -396,13 +400,7 @@ def color(p, a):
         "strength": getattr(a, "strength", 0),
         "trial": folder.name,
     }
-    html = Path(__file__).with_name("color.html").read_text(encoding="utf8")
-    write(
-        folder / "index.html",
-        html.replace(
-            "__COLOR__", json.dumps(payload, ensure_ascii=False).replace("<", "\\u003c")
-        ),
-    )
+    write_page(folder / "index.html", html_template("color.html"), payload)
     result = {
         "review": (folder / "index.html").relative_to(p).as_posix(),
         "style": summary,

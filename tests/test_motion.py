@@ -3,7 +3,6 @@
 import json
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +12,7 @@ from filmcut.core import decision, ff, init, probe, read, state, status, write
 from filmcut.joins import CUT
 from filmcut.media import scan
 from filmcut.render import render
+from tests import run_cli
 
 TITLE = {"kind": "title", "title": "等风的人", "at": 0.2, "dur": 1.2}
 
@@ -93,11 +93,8 @@ class Motion(unittest.TestCase):
         write(draft, {"cards": [{"layout": "minimal", "title": "码头"}]})
         with self.assertRaisesRegex(ValueError, "照片"):
             motion_trial.poster(p, key, read(draft), 1)
-        raw = subprocess.check_output(
-            [sys.executable, "-m", "filmcut", p, "motion", "poster", key, draft]
-        )
-        self.assertEqual(len(raw.splitlines()), 1)
-        poster = p / json.loads(raw)["posters"][0]
+        result = run_cli(self, p, "motion", "poster", key, draft)
+        poster = p / result["posters"][0]
         self.assertEqual(state(p), before)
         self.assertEqual(f.read_bytes(), source)
         self.assertFalse((p / motion.TRACK).exists())
@@ -235,16 +232,8 @@ class Motion(unittest.TestCase):
     def test_preview_apply_cross_cut_restore(self):
         p = self.p
 
-        def cli(*args):
-            result = subprocess.run(
-                [sys.executable, "-m", "filmcut", p, "motion", *args],
-                check=False,
-                capture_output=True,
-                encoding="utf8",
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(len(result.stdout.splitlines()), 1)
-            return json.loads(result.stdout)
+        def cli(*args, fail=False):
+            return run_cli(self, p, "motion", *args, fail=fail)
 
         ff(
             p,
@@ -331,12 +320,4 @@ class Motion(unittest.TestCase):
         self.assertFalse((p / motion.TRACK).exists())
         self.assertEqual(status(p)["stage"], "screen")
         write(p / "edit/mix.md", "已改动")
-        failed = subprocess.run(
-            [sys.executable, "-m", "filmcut", p, "motion", "apply", tid],
-            check=False,
-            capture_output=True,
-            encoding="utf8",
-        )
-        self.assertNotEqual(failed.returncode, 0)
-        self.assertIn("重新预览", failed.stderr)
-        self.assertFalse(failed.stdout)
+        self.assertIn("重新预览", cli("apply", tid, fail=True))

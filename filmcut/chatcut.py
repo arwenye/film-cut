@@ -12,9 +12,9 @@ STAGES = ("rough", "screen", "final")
 
 
 def options(commands):
-    sub = commands.add_parser(
-        "chatcut", help="交接到本机 ChatCut Desktop"
-    ).add_subparsers(dest="action", required=True)
+    cmd = commands.add_parser("chatcut", help="交接到本机 ChatCut Desktop")
+    cmd.set_defaults(handler=execute)
+    sub = cmd.add_subparsers(dest="action", required=True)
     sub.add_parser("status", help="检查桌面连接和活动项目，不安装应用")
     sub.add_parser("prepare", help="只生成本地交接单").add_argument(
         "stage", choices=STAGES, nargs="?", default="rough"

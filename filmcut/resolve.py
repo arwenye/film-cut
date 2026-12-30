@@ -8,6 +8,7 @@ from typing import NamedTuple
 
 from . import config, grading
 from .core import check, probe, stamp, write
+from .media import video_stream
 
 
 def seconds(frames, rate):
@@ -38,12 +39,8 @@ def timecode(text, rate):
 
 
 def source_clock(info):
-    video = next(
-        s
-        for s in info["streams"]
-        if s["codec_type"] == "video"
-        and not s.get("disposition", {}).get("attached_pic")
-    )
+    video = video_stream(info)
+    check(video, "文件缺少可用画面")
     try:
         rate = Fraction(video["r_frame_rate"])
         avg = Fraction(video["avg_frame_rate"])

@@ -1,14 +1,12 @@
 """CLI contract using a disposable project, no recordings or optional downloads."""
 
-import json
 import os
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 from filmcut.core import feedback_positions, ff, read, write
+from tests import run_cli
 
 
 class Cli(unittest.TestCase):
@@ -20,28 +18,9 @@ class Cli(unittest.TestCase):
         self.cli("init", "--idea", "合成测试")
 
     def cli(self, *args, fail=False):
-        # -S keeps the dependency checks deterministic on developer machines.
-        res = subprocess.run(
-            [sys.executable, "-S", "-m", "filmcut", self.p, *args],
-            check=False,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env={**os.environ, "PYTHONPATH": str(self.root)},
-        )
-        if fail:
-            self.assertNotEqual(res.returncode, 0)
-            self.assertEqual(res.stdout, "")
-            self.assertNotIn("Traceback", res.stderr)
-            self.assertNotIn("usage:", res.stderr)
-            self.assertTrue(res.stderr.strip())
-            return res.stderr
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertEqual(res.stderr, "")
-        self.assertEqual(len(res.stdout.splitlines()), 1)
-        result = json.loads(res.stdout)
-        self.assertIsInstance(result, dict)
-        return result
+        # Skip installed extras for deterministic dependency checks.
+        env = {**os.environ, "PYTHONPATH": str(self.root)}
+        return run_cli(self, self.p, *args, fail=fail, env=env, flags=("-S",))
 
     def test_exact_options_only_and_no_implicit_writes(self):
         self.cli("config", "--track", "保留歌单")
